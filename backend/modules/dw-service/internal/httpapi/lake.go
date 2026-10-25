@@ -63,6 +63,7 @@ var goldDatasets = map[string]string{
 	"production-monthly": datalake.GoldProductionMonthly,
 	"ecommerce-monthly":  datalake.GoldEcommerceMonthly,
 	"ticketing-monthly":  datalake.GoldTicketingMonthly,
+	"fleet-monthly":      datalake.GoldFleetMonthly,
 }
 
 // lakeGold mengembalikan satu dataset Gold untuk SATU company. company_id

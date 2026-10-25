@@ -665,3 +665,82 @@ func TestGold_TicketingAgreesWithClickHouse(t *testing.T) {
 		t.Errorf("Sep = %+v, want 1 tiket URGENT tanpa rata-rata", got[1])
 	}
 }
+
+// TestGold_FleetAgreesWithClickHouse: lama pengiriman = selisih batas menit,
+// hanya untuk DELIVERED yang punya kedua timestamp; CANCELLED dan DELIVERED
+// tanpa timestamp tetap dihitung di total tetapi tidak ikut rata-rata; dan
+// timestamp berzona lain menunjuk instan yang sama.
+func TestGold_FleetAgreesWithClickHouse(t *testing.T) {
+	ctx := context.Background()
+	lake := testLake(t)
+	companyID := uuid.New()
+	v1, v2 := time.Now().Add(-time.Hour), time.Now()
+	wib := time.FixedZone("WIB", 7*3600)
+	day := func(m time.Month, d int) time.Time { return time.Date(2026, m, d, 0, 0, 0, 0, time.UTC) }
+	at := func(tm time.Time) *time.Time { return &tm }
+
+	// 10:00:59 -> 10:01:01 : dua detik, satu batas menit.
+	boundary := fleetDelivery(companyID, day(8, 3), "DELIVERED",
+		at(time.Date(2026, 8, 3, 10, 0, 59, 0, time.UTC)), at(time.Date(2026, 8, 3, 10, 1, 1, 0, time.UTC)))
+	// 08:00 UTC dikirim, tiba 17:30 WIB (= 10:30 UTC): 150 menit.
+	zoned := fleetDelivery(companyID, day(8, 4), "DELIVERED",
+		at(time.Date(2026, 8, 4, 8, 0, 0, 0, time.UTC)), at(time.Date(2026, 8, 4, 17, 30, 0, 0, wib)))
+	cancelled := fleetDelivery(companyID, day(8, 5), "CANCELLED", nil, nil)
+	noStamp := fleetDelivery(companyID, day(8, 6), "DELIVERED", nil, nil)
+	// versi lama: masih dalam perjalanan; versi baru (id sama): sudah tiba, 45 menit.
+	disp := time.Date(2026, 9, 2, 9, 0, 0, 0, time.UTC)
+	moving := fleetDelivery(companyID, day(9, 2), "IN_TRANSIT", at(disp), nil)
+	arrived := moving
+	arrived.Status, arrived.DeliveredAt = "DELIVERED", at(disp.Add(45*time.Minute))
+	open := fleetDelivery(companyID, day(10, 1), "PENDING", nil, nil)
+	other := fleetDelivery(uuid.New(), day(8, 3), "DELIVERED", at(disp), at(disp.Add(time.Hour)))
+
+	batches := []struct {
+		rows []ch.FleetDeliveryOrderRow
+		at   time.Time
+	}{
+		{[]ch.FleetDeliveryOrderRow{moving}, v1},
+		{[]ch.FleetDeliveryOrderRow{boundary, zoned, cancelled, noStamp, arrived, open, other}, v2},
+	}
+	for _, b := range batches {
+		if err := chClient.InsertFleetDeliveryOrders(ctx, b.rows, b.at); err != nil {
+			t.Fatal(err)
+		}
+		if err := lake.WriteJSONLines(ctx, fleetSourceTable, b.rows, b.at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, e := range lake.BuildAll(ctx, nil, true).Errors {
+		t.Errorf("BuildAll: %s", e)
+	}
+
+	want, err := chClient.FleetDeliveryMonthlySummary(ctx, companyID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := readGold[datalake.FleetMonthlyRow](t, lake, datalake.GoldFleetMonthly, companyID)
+	if len(want) != 3 || len(got) != 3 {
+		t.Fatalf("fleet months: clickhouse=%d gold=%d, want 3 each: %+v", len(want), len(got), got)
+	}
+	for i := range want {
+		g, w := got[i], want[i]
+		if g.Month != w.Month || uint64(g.TotalDeliveries) != w.TotalDeliveries ||
+			uint64(g.DeliveredCount) != w.DeliveredCount || uint64(g.CancelledCount) != w.CancelledCount {
+			t.Errorf("%s: gold %+v != clickhouse %+v", w.Month, g, w)
+		}
+		switch {
+		case g.AvgDeliveryHours == nil && w.AvgDeliveryHours == nil:
+		case g.AvgDeliveryHours == nil || w.AvgDeliveryHours == nil:
+			t.Errorf("%s avg hours gold=%v clickhouse=%v (nil harus sama-sama nil)", w.Month, g.AvgDeliveryHours, w.AvgDeliveryHours)
+		case math.Abs(*g.AvgDeliveryHours-*w.AvgDeliveryHours) > 0.0001:
+			t.Errorf("%s avg hours gold=%v clickhouse=%v", w.Month, *g.AvgDeliveryHours, *w.AvgDeliveryHours)
+		}
+	}
+	// Agustus: 4 surat jalan (boundary 1m + zoned 150m + cancelled + tanpa timestamp), 3 DELIVERED.
+	if got[0].TotalDeliveries != 4 || got[0].DeliveredCount != 3 || got[0].DurationSamples != 2 || got[0].DurationMinutes != 151 {
+		t.Errorf("Aug = %+v, want 4 total / 3 delivered / 2 sampel / 151 menit", got[0])
+	}
+	if got[2].AvgDeliveryHours != nil {
+		t.Errorf("Oct avg = %v, want nil (belum ada pengiriman selesai)", *got[2].AvgDeliveryHours)
+	}
+}

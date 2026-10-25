@@ -37,6 +37,7 @@ const (
 	GoldProductionMonthly = "production_monthly"
 	GoldEcommerceMonthly  = "ecommerce_monthly"
 	GoldTicketingMonthly  = "ticketing_monthly"
+	GoldFleetMonthly      = "fleet_monthly"
 )
 
 type InventoryMonthlyRow struct {
@@ -124,6 +125,10 @@ func (c *Client) BuildGold(ctx context.Context) ([]GoldStats, error) {
 	if err != nil {
 		return nil, err
 	}
+	fleet, err := c.buildFleetMonthly(ctx)
+	if err != nil {
+		return nil, err
+	}
 	return []GoldStats{
 		{Dataset: GoldFinanceMonthly, Rows: fin},
 		{Dataset: GoldSalesMonthly, Rows: sales},
@@ -134,6 +139,7 @@ func (c *Client) BuildGold(ctx context.Context) ([]GoldStats, error) {
 		{Dataset: GoldProductionMonthly, Rows: prod},
 		{Dataset: GoldEcommerceMonthly, Rows: ecom},
 		{Dataset: GoldTicketingMonthly, Rows: tick},
+		{Dataset: GoldFleetMonthly, Rows: fleet},
 	}, nil
 }
 
@@ -783,4 +789,75 @@ func (c *Client) buildTicketingMonthly(ctx context.Context) (int, error) {
 		buf.WriteByte('\n')
 	}
 	return len(keys), c.put(ctx, goldKey(GoldTicketingMonthly), buf.Bytes())
+}
+
+// FleetMonthlyRow: surat jalan per bulan scheduled_date (kolom Date, jadi
+// awalan teks sudah tanggal kalender -- tidak seperti tiket). Lama pengiriman
+// hanya untuk yang DELIVERED dan punya dispatched_at + delivered_at, sebagai
+// selisih BATAS menit (dateDiff('minute') ClickHouse). Null = belum ada
+// pengiriman selesai, bukan 0 jam.
+type FleetMonthlyRow struct {
+	CompanyID        string   `json:"company_id"`
+	Month            string   `json:"month"` // YYYY-MM-01
+	TotalDeliveries  int      `json:"total_deliveries"`
+	DeliveredCount   int      `json:"delivered_count"`
+	CancelledCount   int      `json:"cancelled_count"`
+	DurationSamples  int      `json:"duration_samples"`
+	DurationMinutes  int64    `json:"duration_minutes_total"`
+	AvgDeliveryHours *float64 `json:"avg_delivery_hours"`
+}
+
+func (c *Client) buildFleetMonthly(ctx context.Context) (int, error) {
+	agg := map[monthKey]*FleetMonthlyRow{}
+	err := c.EachSilver(ctx, "delivery_orders", func(l []byte) error {
+		var r struct {
+			CompanyID     string
+			ScheduledDate string
+			Status        string
+			DispatchedAt  *time.Time
+			DeliveredAt   *time.Time
+		}
+		if err := json.Unmarshal(l, &r); err != nil {
+			return fmt.Errorf("gold fleet: baris Silver rusak: %w", err)
+		}
+		month, ok := monthOf(r.ScheduledDate)
+		if !ok {
+			return nil
+		}
+		k := monthKey{r.CompanyID, month}
+		row := agg[k]
+		if row == nil {
+			row = &FleetMonthlyRow{CompanyID: r.CompanyID, Month: month}
+			agg[k] = row
+		}
+		row.TotalDeliveries++
+		switch r.Status {
+		case "CANCELLED":
+			row.CancelledCount++
+		case "DELIVERED":
+			row.DeliveredCount++
+			if r.DispatchedAt != nil && r.DeliveredAt != nil {
+				row.DurationSamples++
+				row.DurationMinutes += r.DeliveredAt.Unix()/60 - r.DispatchedAt.Unix()/60
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
+
+	keys := sortedMonthKeys(agg)
+	var buf bytes.Buffer
+	for _, k := range keys {
+		row := agg[k]
+		if row.DurationSamples > 0 {
+			avg := float64(row.DurationMinutes) / float64(row.DurationSamples) / 60
+			row.AvgDeliveryHours = &avg
+		}
+		b, _ := json.Marshal(row)
+		buf.Write(b)
+		buf.WriteByte('\n')
+	}
+	return len(keys), c.put(ctx, goldKey(GoldFleetMonthly), buf.Bytes())
 }
