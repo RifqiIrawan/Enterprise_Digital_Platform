@@ -155,7 +155,17 @@ func TestPolicyHasNoRuleForRoutesThatNoLongerExist(t *testing.T) {
 			if r.method != rule.Method {
 				continue
 			}
-			if _, ok := matchScore(segments(rule.Pattern), segments(r.path)); ok {
+			// Segmen parameter route (`{dataset}`, ditulis "x" oleh replaceParams) cocok dengan literal apa pun di
+			// rule: rule yang lebih sempit untuk satu nilai parameter itu sah.
+			pat, got := segments(rule.Pattern), segments(r.path)
+			if len(pat) == len(got) {
+				for i := range got {
+					if got[i] == "x" { // replaceParams menulis parameter route sebagai "x"
+						got[i] = pat[i]
+					}
+				}
+			}
+			if _, ok := matchScore(pat, got); ok {
 				matched = true
 				break
 			}
@@ -265,4 +275,36 @@ func backendDir(t *testing.T) string {
 	}
 	t.Fatal("tidak menemukan backend/go.work dari working directory test")
 	return ""
+}
+
+// Gold SDM tidak boleh lebih longgar daripada deret analytics yang setara:
+// wildcard /lake/gold/* mengizinkan dashboard Penjualan dan Eksekutif, dan
+// payroll atau cuti bukan angka yang wajar dilihat dari sana.
+func TestHRGoldIsNoBroaderThanHRAnalytics(t *testing.T) {
+	menus := func(path string) map[string]bool {
+		t.Helper()
+		rule, ok := Lookup("GET", path)
+		if !ok {
+			t.Fatalf("GET %s tidak ketemu", path)
+		}
+		out := map[string]bool{}
+		for _, n := range rule.Req.needs {
+			out[n.Menu] = true
+		}
+		return out
+	}
+	for gold, analytics := range map[string]string{
+		"/api/dw/lake/gold/payroll-period":   "/api/dw/analytics/payroll-period-summary",
+		"/api/dw/lake/gold/hr-leave-monthly": "/api/dw/analytics/hr-leave-monthly-summary",
+	} {
+		allowed := menus(analytics)
+		for m := range menus(gold) {
+			if !allowed[m] {
+				t.Errorf("%s mengizinkan %s, yang tidak boleh membaca %s", gold, m, analytics)
+			}
+		}
+	}
+	if _, ok := Lookup("GET", "/api/dw/lake/gold/sales-monthly"); !ok {
+		t.Fatal("Gold lain harus tetap tercakup wildcard")
+	}
 }

@@ -436,6 +436,10 @@ var Rules = []Rule{
 	// data, jadi Create seperti sync dan backfill.
 	{"POST", "/api/dw/streaming/replay", need("/dw/sync-status", Create)},
 	{"GET", "/api/dw/lake/gold/*", viewAny("/ai-bi/dashboards", "/bi/executive", "/bi/finance", "/bi/sales")},
+	// Gold SDM mengikuti pembatasan deret analytics yang setara (payroll dan
+	// cuti bukan "angka perusahaan" untuk dashboard Penjualan/Eksekutif).
+	{"GET", "/api/dw/lake/gold/payroll-period", viewAny("/ai-bi/dashboards", "/bi/finance", "/bi/hr")},
+	{"GET", "/api/dw/lake/gold/hr-leave-monthly", viewAny("/ai-bi/dashboards", "/bi/hr")},
 
 	// ---------- rag-service (Fase 10) ----------
 	// Chatbot dokumentasi. Bertanya = View pada menunya; ini bacaan, bukan
