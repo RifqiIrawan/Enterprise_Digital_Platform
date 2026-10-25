@@ -39,6 +39,7 @@ const (
 	GoldTicketingMonthly  = "ticketing_monthly"
 	GoldFleetMonthly      = "fleet_monthly"
 	GoldHRLeaveMonthly    = "hr_leave_monthly"
+	GoldPayrollPeriod     = "payroll_period"
 )
 
 type InventoryMonthlyRow struct {
@@ -134,6 +135,10 @@ func (c *Client) BuildGold(ctx context.Context) ([]GoldStats, error) {
 	if err != nil {
 		return nil, err
 	}
+	payroll, err := c.buildPayrollPeriod(ctx)
+	if err != nil {
+		return nil, err
+	}
 	return []GoldStats{
 		{Dataset: GoldFinanceMonthly, Rows: fin},
 		{Dataset: GoldSalesMonthly, Rows: sales},
@@ -146,6 +151,7 @@ func (c *Client) BuildGold(ctx context.Context) ([]GoldStats, error) {
 		{Dataset: GoldTicketingMonthly, Rows: tick},
 		{Dataset: GoldFleetMonthly, Rows: fleet},
 		{Dataset: GoldHRLeaveMonthly, Rows: leave},
+		{Dataset: GoldPayrollPeriod, Rows: payroll},
 	}, nil
 }
 
@@ -934,4 +940,86 @@ func (c *Client) buildHRLeaveMonthly(ctx context.Context) (int, error) {
 		buf.WriteByte('\n')
 	}
 	return len(keys), c.put(ctx, goldKey(GoldHRLeaveMonthly), buf.Bytes())
+}
+
+// PayrollPeriodRow: per PERIODE payroll (string seperti "2026-08", bukan tanggal),
+// hanya run POSTED -- run DRAFT bisa dihapus dan diproses ulang. Kehadiran =
+// total hari hadir / total hari kerja seluruh karyawan, bukan rata-rata persen
+// per orang. Null = tidak ada hari kerja, bukan 0%.
+type PayrollPeriodRow struct {
+	CompanyID      string          `json:"company_id"`
+	Period         string          `json:"period"`
+	EmployeeCount  int             `json:"employee_count"`
+	TotalGross     decimal.Decimal `json:"total_gross"`
+	TotalDeduction decimal.Decimal `json:"total_deduction"`
+	TotalNet       decimal.Decimal `json:"total_net"`
+	AvgNet         *float64        `json:"avg_net"`
+	WorkingDays    int64           `json:"working_days"`
+	PresentDays    int64           `json:"present_days"`
+	AttendancePct  *float64        `json:"attendance_pct"`
+}
+
+func (c *Client) buildPayrollPeriod(ctx context.Context) (int, error) {
+	type key struct{ company, period string }
+	agg := map[key]*PayrollPeriodRow{}
+	err := c.EachSilver(ctx, "hr_payroll_details", func(l []byte) error {
+		var r struct {
+			CompanyID      string
+			Period         string
+			RunStatus      string
+			GrossSalary    float64
+			TotalDeduction float64
+			NetSalary      float64
+			WorkingDays    int64
+			PresentDays    int64
+		}
+		if err := json.Unmarshal(l, &r); err != nil {
+			return fmt.Errorf("gold payroll: baris Silver rusak: %w", err)
+		}
+		if r.RunStatus != "POSTED" {
+			return nil
+		}
+		k := key{r.CompanyID, r.Period}
+		row := agg[k]
+		if row == nil {
+			row = &PayrollPeriodRow{CompanyID: r.CompanyID, Period: r.Period}
+			agg[k] = row
+		}
+		row.EmployeeCount++
+		row.TotalGross = row.TotalGross.Add(decimal.NewFromFloat(r.GrossSalary))
+		row.TotalDeduction = row.TotalDeduction.Add(decimal.NewFromFloat(r.TotalDeduction))
+		row.TotalNet = row.TotalNet.Add(decimal.NewFromFloat(r.NetSalary))
+		row.WorkingDays += r.WorkingDays
+		row.PresentDays += r.PresentDays
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
+
+	keys := make([]key, 0, len(agg))
+	for k := range agg {
+		keys = append(keys, k)
+	}
+	sort.Slice(keys, func(i, j int) bool {
+		if keys[i].company != keys[j].company {
+			return keys[i].company < keys[j].company
+		}
+		return keys[i].period < keys[j].period
+	})
+	var buf bytes.Buffer
+	for _, k := range keys {
+		row := agg[k]
+		row.TotalGross, row.TotalDeduction, row.TotalNet = row.TotalGross.Round(2), row.TotalDeduction.Round(2), row.TotalNet.Round(2)
+		avg, _ := row.TotalNet.Div(decimal.NewFromInt(int64(row.EmployeeCount))).Float64()
+		row.AvgNet = &avg
+		if row.WorkingDays > 0 {
+			att := float64(row.PresentDays) / float64(row.WorkingDays) * 100
+			row.AttendancePct = &att
+		}
+		b, _ := json.Marshal(row)
+		buf.Write(b)
+		buf.WriteByte('\n')
+	}
+	return len(keys), c.put(ctx, goldKey(GoldPayrollPeriod), buf.Bytes())
 }

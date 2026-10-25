@@ -1,7 +1,21 @@
 import { useCallback, useEffect, useState } from 'react'
 import apiClient from '../../services/apiClient.js'
 import GroupedBarChart from '../aibi/GroupedBarChart.jsx'
-import { FINANCE_SERIES, SALES_SERIES, STOCK_SERIES, PRODUCTION_DOWNTIME_SERIES, PRODUCTION_OEE_SERIES, QC_SERIES, PRODUCTION_SERIES, ECOMMERCE_SERIES, TICKETING_SERIES, FLEET_DELIVERY_SERIES, HR_LEAVE_SERIES, formatPercent } from '../bi/chartSeries.js'
+import {
+  ECOMMERCE_SERIES,
+  FINANCE_SERIES,
+  FLEET_DELIVERY_SERIES,
+  HR_LEAVE_SERIES,
+  PAYROLL_SERIES,
+  PRODUCTION_DOWNTIME_SERIES,
+  PRODUCTION_OEE_SERIES,
+  PRODUCTION_SERIES,
+  QC_SERIES,
+  SALES_SERIES,
+  STOCK_SERIES,
+  TICKETING_SERIES,
+  formatPercent,
+} from '../bi/chartSeries.js'
 import { useCompany } from '../../store/CompanyContext.jsx'
 import { usePagePermission } from '../../store/PermissionContext.jsx'
 
@@ -14,6 +28,14 @@ const STATUS_LABEL = {
 
 const number = (v) => new Intl.NumberFormat('id-ID').format(v)
 const rupiah = (v) => `Rp ${number(Math.round(v))}`
+
+// Gold mengirim desimal sebagai string ("5000000"); chart butuh angka. Kunci
+// bulannya `month`, kecuali payroll yang berkunci `period` ("2026-08").
+function toSeries(rows, keys) {
+  return rows
+    .map((r) => ({ month: r.month ?? r.period, ...Object.fromEntries(keys.map((k) => [k, Number(r[k])])) }))
+    .sort((a, b) => a.month.localeCompare(b.month))
+}
 
 // Faktor OEE null = belum bisa dihitung; tetap null (bukan 0) seperti di BI Dashboards.
 function oeeSeries(rows) {
@@ -30,24 +52,45 @@ function sumByMonth(rows, key) {
   return [...byMonth].map(([month, v]) => ({ month, [key]: v })).sort((a, b) => a.month.localeCompare(b.month))
 }
 
-// Gold mengirim desimal sebagai string ("5000000"); chart butuh angka.
-function toSeries(rows, keys) {
-  return rows
-    .map((r) => ({ month: r.month, ...Object.fromEntries(keys.map((k) => [k, Number(r[k])])) }))
-    .sort((a, b) => a.month.localeCompare(b.month))
+// Satu daftar untuk memuat DAN menggambar: tiap dataset dimuat sendiri-sendiri,
+// jadi satu yang ditolak (mis. SDM tanpa akses /bi/hr) atau gagal hanya
+// mematikan chart-nya, bukan seluruh halaman.
+const DATASETS = [
+  { path: 'finance-monthly', title: 'Revenue vs Expense per Bulan', hint: 'Dataset finance_monthly', series: FINANCE_SERIES, shape: (r) => toSeries(r, ['revenue', 'expense']) },
+  { path: 'sales-monthly', title: 'Nilai Penjualan per Bulan', hint: 'Dataset sales_monthly', series: SALES_SERIES, shape: (r) => toSeries(r, ['sales_value']) },
+  { path: 'inventory-monthly', title: 'Stok Masuk vs Keluar per Bulan', hint: 'Dataset inventory_monthly', series: STOCK_SERIES, format: number, shape: (r) => toSeries(r, ['stock_in', 'stock_out']) },
+  { path: 'downtime-monthly', title: 'Downtime Produksi per Bulan', hint: 'Dataset downtime_monthly (total menit semua alasan)', series: PRODUCTION_DOWNTIME_SERIES, format: (v) => `${number(v)} menit`, shape: (r) => sumByMonth(r, 'minutes') },
+  { path: 'oee-monthly', title: 'OEE per Bulan', hint: 'Dataset oee_monthly (hanya run yang sudah ditutup)', series: PRODUCTION_OEE_SERIES, format: formatPercent, shape: oeeSeries },
+  { path: 'qc-monthly', title: 'Inspeksi QC per Bulan', hint: 'Dataset qc_monthly (cacah inspeksi per hasil)', series: QC_SERIES, format: number, shape: (r) => toSeries(r, ['pass_count', 'partial_count', 'fail_count']) },
+  { path: 'production-monthly', title: 'Rencana vs Realisasi Produksi per Bulan', hint: 'Dataset production_monthly (realisasi hanya dari work order selesai)', series: PRODUCTION_SERIES, format: number, shape: (r) => toSeries(r, ['quantity_planned', 'quantity_produced']) },
+  { path: 'ecommerce-monthly', title: 'Penjualan E-commerce per Bulan', hint: 'Dataset ecommerce_monthly (order CANCELLED tidak dihitung)', series: ECOMMERCE_SERIES, shape: (r) => toSeries(r, ['revenue']) },
+  { path: 'ticketing-monthly', title: 'Tiket per Bulan Pembuatan', hint: 'Dataset ticketing_monthly (bulan menurut UTC, sama dengan data warehouse)', series: TICKETING_SERIES, format: number, shape: (r) => toSeries(r, ['resolved_count', 'open_count']) },
+  { path: 'fleet-monthly', title: 'Pengiriman per Bulan Jadwal', hint: 'Dataset fleet_monthly (selesai vs dibatalkan, menurut scheduled_date)', series: FLEET_DELIVERY_SERIES, format: number, shape: (r) => toSeries(r, ['delivered_count', 'cancelled_count']) },
+  { path: 'hr-leave-monthly', title: 'Hari Cuti Disetujui per Bulan', hint: 'Dataset hr_leave_monthly (hanya cuti APPROVED, menurut tanggal mulai)', series: HR_LEAVE_SERIES, format: (v) => `${number(v)} hari`, shape: (r) => toSeries(r, ['annual_days', 'sick_days', 'unpaid_days', 'other_days']) },
+  { path: 'payroll-period', title: 'Payroll per Periode', hint: 'Dataset payroll_period (hanya run POSTED)', series: PAYROLL_SERIES, shape: (r) => toSeries(r, ['total_net', 'total_deduction']) },
+]
+
+const ERROR_TEXT = {
+  denied: 'Akun ini tidak punya akses ke dataset ini.',
+  unavailable: 'Data lake (MinIO) tidak tersedia.',
+  failed: 'Gagal memuat dataset ini. Pastikan dw-service dan MinIO aktif.',
 }
 
-function GoldChart({ title, hint, data, series, formatValue = rupiah }) {
+// state: undefined = memuat, { rows } = berhasil, { error } = ditolak/gagal.
+function GoldChart({ dataset, state }) {
+  const { title, hint, series, format = rupiah } = dataset
   return (
     <div className="card p-3">
       <div className="fw-semibold">{title}</div>
       <div className="text-secondary small mb-2">{hint}</div>
-      {data === null ? (
+      {state === undefined ? (
         <div className="text-secondary small">Memuat...</div>
-      ) : data.length === 0 ? (
+      ) : state.error ? (
+        <div className="text-secondary small">{ERROR_TEXT[state.error]}</div>
+      ) : state.rows.length === 0 ? (
         <div className="text-secondary small">Dataset Gold kosong untuk company ini. Jalankan build.</div>
       ) : (
-        <GroupedBarChart data={data} series={series} formatValue={formatValue} />
+        <GroupedBarChart data={state.rows} series={series} formatValue={format} />
       )}
     </div>
   )
@@ -56,18 +99,7 @@ function GoldChart({ title, hint, data, series, formatValue = rupiah }) {
 function DataLakePage() {
   const { companyId } = useCompany()
   const { can } = usePagePermission()
-  const [finance, setFinance] = useState(null)
-  const [sales, setSales] = useState(null)
-  const [inventory, setInventory] = useState(null)
-  const [downtime, setDowntime] = useState(null)
-  const [oee, setOee] = useState(null)
-  const [qc, setQc] = useState(null)
-  const [production, setProduction] = useState(null)
-  const [ecommerce, setEcommerce] = useState(null)
-  const [ticketing, setTicketing] = useState(null)
-  const [fleet, setFleet] = useState(null)
-  const [hrLeave, setHrLeave] = useState(null)
-  const [goldError, setGoldError] = useState('')
+  const [gold, setGold] = useState({})
   const [reconcile, setReconcile] = useState(null)
   const [reconcileError, setReconcileError] = useState('')
   const [building, setBuilding] = useState(false)
@@ -75,52 +107,18 @@ function DataLakePage() {
 
   const loadGold = useCallback(() => {
     if (!companyId) return
-    setGoldError('')
+    setGold({})
     const params = { company_id: companyId }
-    Promise.all([
-      apiClient.get('/api/dw/lake/gold/finance-monthly', { params }),
-      apiClient.get('/api/dw/lake/gold/sales-monthly', { params }),
-      apiClient.get('/api/dw/lake/gold/inventory-monthly', { params }),
-      apiClient.get('/api/dw/lake/gold/downtime-monthly', { params }),
-      apiClient.get('/api/dw/lake/gold/oee-monthly', { params }),
-      apiClient.get('/api/dw/lake/gold/qc-monthly', { params }),
-      apiClient.get('/api/dw/lake/gold/production-monthly', { params }),
-      apiClient.get('/api/dw/lake/gold/ecommerce-monthly', { params }),
-      apiClient.get('/api/dw/lake/gold/ticketing-monthly', { params }),
-      apiClient.get('/api/dw/lake/gold/fleet-monthly', { params }),
-      apiClient.get('/api/dw/lake/gold/hr-leave-monthly', { params }),
-    ])
-      .then(([f, s, i, d, o, q, pr, ec, tk, fl, hl]) => {
-        setFinance(toSeries(f.data, ['revenue', 'expense']))
-        setSales(toSeries(s.data, ['sales_value']))
-        setInventory(toSeries(i.data, ['stock_in', 'stock_out']))
-        setDowntime(sumByMonth(d.data, 'minutes'))
-        setOee(oeeSeries(o.data))
-        setQc(toSeries(q.data, ['pass_count', 'partial_count', 'fail_count']))
-        setProduction(toSeries(pr.data, ['quantity_planned', 'quantity_produced']))
-        setEcommerce(toSeries(ec.data, ['revenue']))
-        setTicketing(toSeries(tk.data, ['resolved_count', 'open_count']))
-        setFleet(toSeries(fl.data, ['delivered_count', 'cancelled_count']))
-        setHrLeave(toSeries(hl.data, ['annual_days', 'sick_days', 'unpaid_days', 'other_days']))
-      })
-      .catch((err) => {
-        setFinance([])
-        setSales([])
-        setInventory([])
-        setDowntime([])
-        setOee([])
-        setQc([])
-        setProduction([])
-        setEcommerce([])
-        setTicketing([])
-        setFleet([])
-        setHrLeave([])
-        setGoldError(
-          err.response?.status === 503
-            ? 'Data lake (MinIO) tidak tersedia.'
-            : 'Gagal memuat Gold. Pastikan dw-service dan MinIO aktif, dan akun ini punya akses dashboard BI.'
-        )
-      })
+    for (const d of DATASETS) {
+      apiClient
+        .get(`/api/dw/lake/gold/${d.path}`, { params })
+        .then(({ data }) => setGold((g) => ({ ...g, [d.path]: { rows: d.shape(data) } })))
+        .catch((err) => {
+          const status = err.response?.status
+          const error = status === 403 ? 'denied' : status === 503 ? 'unavailable' : 'failed'
+          setGold((g) => ({ ...g, [d.path]: { error } }))
+        })
+    }
   }, [companyId])
 
   const loadReconcile = useCallback(() => {
@@ -186,72 +184,13 @@ function DataLakePage() {
           </div>
         ))}
 
-      {goldError && <div className="alert alert-danger py-2 small mb-0">{goldError}</div>}
+      {Object.values(gold).some((s) => s.error === 'unavailable') && (
+        <div className="alert alert-danger py-2 small mb-0">{ERROR_TEXT.unavailable}</div>
+      )}
 
-      <GoldChart title="Revenue vs Expense per Bulan" hint="Dataset finance_monthly" data={finance} series={FINANCE_SERIES} />
-      <GoldChart title="Nilai Penjualan per Bulan" hint="Dataset sales_monthly" data={sales} series={SALES_SERIES} />
-      <GoldChart
-        title="Stok Masuk vs Keluar per Bulan"
-        hint="Dataset inventory_monthly"
-        data={inventory}
-        series={STOCK_SERIES}
-        formatValue={number}
-      />
-      <GoldChart
-        title="Downtime Produksi per Bulan"
-        hint="Dataset downtime_monthly (total menit semua alasan)"
-        data={downtime}
-        series={PRODUCTION_DOWNTIME_SERIES}
-        formatValue={(v) => `${number(v)} menit`}
-      />
-      <GoldChart
-        title="OEE per Bulan"
-        hint="Dataset oee_monthly (hanya run yang sudah ditutup)"
-        data={oee}
-        series={PRODUCTION_OEE_SERIES}
-        formatValue={formatPercent}
-      />
-      <GoldChart
-        title="Inspeksi QC per Bulan"
-        hint="Dataset qc_monthly (cacah inspeksi per hasil)"
-        data={qc}
-        series={QC_SERIES}
-        formatValue={number}
-      />
-      <GoldChart
-        title="Rencana vs Realisasi Produksi per Bulan"
-        hint="Dataset production_monthly (realisasi hanya dari work order selesai)"
-        data={production}
-        series={PRODUCTION_SERIES}
-        formatValue={number}
-      />
-      <GoldChart
-        title="Penjualan E-commerce per Bulan"
-        hint="Dataset ecommerce_monthly (order CANCELLED tidak dihitung)"
-        data={ecommerce}
-        series={ECOMMERCE_SERIES}
-      />
-      <GoldChart
-        title="Tiket per Bulan Pembuatan"
-        hint="Dataset ticketing_monthly (bulan menurut UTC, sama dengan data warehouse)"
-        data={ticketing}
-        series={TICKETING_SERIES}
-        formatValue={number}
-      />
-      <GoldChart
-        title="Pengiriman per Bulan Jadwal"
-        hint="Dataset fleet_monthly (selesai vs dibatalkan, menurut scheduled_date)"
-        data={fleet}
-        series={FLEET_DELIVERY_SERIES}
-        formatValue={number}
-      />
-      <GoldChart
-        title="Hari Cuti Disetujui per Bulan"
-        hint="Dataset hr_leave_monthly (hanya cuti APPROVED, menurut tanggal mulai)"
-        data={hrLeave}
-        series={HR_LEAVE_SERIES}
-        formatValue={(v) => `${number(v)} hari`}
-      />
+      {DATASETS.map((d) => (
+        <GoldChart key={d.path} dataset={d} state={gold[d.path]} />
+      ))}
 
       <div className="card p-3">
         <div className="d-flex align-items-center justify-content-between mb-1">

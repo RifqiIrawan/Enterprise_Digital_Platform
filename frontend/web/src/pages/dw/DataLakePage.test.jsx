@@ -71,6 +71,10 @@ function mockApi({ gold = {}, rec = reconcile } = {}) {
       return Promise.resolve({
         data: gold.hrLeave ?? [{ company_id: 'company-1', month: '2026-07-01', total_requests: 5, approved_count: 4, annual_days: 5, sick_days: 2, unpaid_days: 1, other_days: 0 }],
       })
+    if (url.includes('payroll-period'))
+      return Promise.resolve({
+        data: gold.payroll ?? [{ company_id: 'company-1', period: '2026-07', employee_count: 3, total_gross: '5000000', total_deduction: '500000', total_net: '4500000' }],
+      })
     if (url.includes('reconcile')) return Promise.resolve({ data: rec })
     return Promise.resolve({ data: [] })
   })
@@ -174,6 +178,31 @@ describe('DataLakePage', () => {
     expect(await screen.findByText('Hari Cuti Disetujui per Bulan')).toBeTruthy()
     await waitFor(() =>
       expect(apiClient.get).toHaveBeenCalledWith('/api/dw/lake/gold/hr-leave-monthly', { params: { company_id: 'company-1' } })
+    )
+    expect(screen.queryAllByText(/Dataset Gold kosong/).length).toBe(0)
+  })
+
+  it('memuat setiap dataset sendiri-sendiri: 403 di satu dataset tidak mematikan chart lain', async () => {
+    mockApi()
+    const base = apiClient.get.getMockImplementation()
+    apiClient.get.mockImplementation((url, ...rest) =>
+      url.includes('payroll-period') || url.includes('hr-leave-monthly')
+        ? Promise.reject({ response: { status: 403 } })
+        : base(url, ...rest)
+    )
+    render(<DataLakePage />)
+    expect((await screen.findAllByText('Akun ini tidak punya akses ke dataset ini.')).length).toBe(2)
+    expect(screen.getByText('Revenue vs Expense per Bulan')).toBeTruthy()
+    expect(screen.queryAllByText(/Dataset Gold kosong/).length).toBe(0)
+    expect(screen.queryByText('Gagal memuat dataset ini. Pastikan dw-service dan MinIO aktif.')).toBeNull()
+  })
+
+  it('meminta Gold payroll per periode dan menggambar chartnya', async () => {
+    mockApi()
+    render(<DataLakePage />)
+    expect(await screen.findByText('Payroll per Periode')).toBeTruthy()
+    await waitFor(() =>
+      expect(apiClient.get).toHaveBeenCalledWith('/api/dw/lake/gold/payroll-period', { params: { company_id: 'company-1' } })
     )
     expect(screen.queryAllByText(/Dataset Gold kosong/).length).toBe(0)
   })

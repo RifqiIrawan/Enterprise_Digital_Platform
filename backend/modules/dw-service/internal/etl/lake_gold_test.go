@@ -807,3 +807,79 @@ func TestGold_HRLeaveAgreesWithClickHouse(t *testing.T) {
 		t.Errorf("Sep = %+v, want tanpa hari disetujui", got[1])
 	}
 }
+
+// TestGold_PayrollAgreesWithClickHouse: hanya run POSTED, kehadiran dari total
+// hari (bukan rata-rata persen per orang), dan baris yang run-nya baru di-POST
+// sesudah ditulis pertama kali memakai versi baru.
+func TestGold_PayrollAgreesWithClickHouse(t *testing.T) {
+	ctx := context.Background()
+	lake := testLake(t)
+	companyID := uuid.New()
+	v1, v2 := time.Now().Add(-time.Hour), time.Now()
+
+	draft := payrollRow(companyID, "2026-08", "DRAFT", 1000, 100, 900, 20, 20)
+	posted := draft
+	posted.RunStatus = "POSTED" // di-POST sesudah versi 1
+	batches := []struct {
+		rows []ch.HRPayrollDetailRow
+		at   time.Time
+	}{
+		{[]ch.HRPayrollDetailRow{draft}, v1},
+		{[]ch.HRPayrollDetailRow{
+			posted,
+			// karyawan paruh bulan: kehadiran total 20+5 / 20+5 vs rata-rata persen 100%.
+			payrollRow(companyID, "2026-08", "POSTED", 500.5, 50.25, 450.25, 5, 5),
+			payrollRow(companyID, "2026-08", "POSTED", 2000, 200, 1800, 20, 10),
+			payrollRow(companyID, "2026-08", "DRAFT", 9999, 0, 9999, 20, 20), // tidak ikut
+			payrollRow(companyID, "2026-09", "POSTED", 100, 10, 90, 0, 0),    // tanpa hari kerja
+			payrollRow(uuid.New(), "2026-08", "POSTED", 777, 7, 770, 20, 20),
+		}, v2},
+	}
+	for _, b := range batches {
+		if err := chClient.InsertHRPayrollDetails(ctx, b.rows, b.at); err != nil {
+			t.Fatal(err)
+		}
+		if err := lake.WriteJSONLines(ctx, hrSourceTable, b.rows, b.at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, e := range lake.BuildAll(ctx, nil, true).Errors {
+		t.Errorf("BuildAll: %s", e)
+	}
+
+	want, err := chClient.PayrollPeriodSummary(ctx, companyID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := readGold[datalake.PayrollPeriodRow](t, lake, datalake.GoldPayrollPeriod, companyID)
+	if len(want) != 2 || len(got) != 2 {
+		t.Fatalf("payroll periods: clickhouse=%d gold=%d, want 2 each: %+v", len(want), len(got), got)
+	}
+	near := func(label string, g, w *float64) {
+		t.Helper()
+		switch {
+		case g == nil && w == nil:
+		case g == nil || w == nil:
+			t.Errorf("%s gold=%v clickhouse=%v (nil harus sama-sama nil)", label, g, w)
+		case math.Abs(*g-*w) > 0.0001:
+			t.Errorf("%s gold=%v clickhouse=%v", label, *g, *w)
+		}
+	}
+	for i := range want {
+		g, w := got[i], want[i]
+		if g.Period != w.Period || uint64(g.EmployeeCount) != w.EmployeeCount ||
+			!g.TotalGross.Equal(w.TotalGross) || !g.TotalDeduction.Equal(w.TotalDeducted) || !g.TotalNet.Equal(w.TotalNet) {
+			t.Errorf("%s: gold %+v != clickhouse %+v", w.Period, g, w)
+		}
+		near(w.Period+" avg net", g.AvgNet, w.AvgNet)
+		near(w.Period+" attendance", g.AttendancePct, w.AttendancePct)
+	}
+	// Agustus: 3 karyawan POSTED (draft 9999 tidak ikut); hadir 20+5+10 dari 20+5+20 hari.
+	if got[0].EmployeeCount != 3 || !got[0].TotalNet.Equal(decimal.RequireFromString("3150.25")) ||
+		got[0].PresentDays != 35 || got[0].WorkingDays != 45 {
+		t.Errorf("Aug = %+v, want 3 karyawan / net 3150.25 / hadir 35 dari 45", got[0])
+	}
+	if got[1].AttendancePct != nil {
+		t.Errorf("Sep attendance = %v, want nil (tanpa hari kerja)", *got[1].AttendancePct)
+	}
+}
