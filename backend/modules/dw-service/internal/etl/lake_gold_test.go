@@ -744,3 +744,66 @@ func TestGold_FleetAgreesWithClickHouse(t *testing.T) {
 		t.Errorf("Oct avg = %v, want nil (belum ada pengiriman selesai)", *got[2].AvgDeliveryHours)
 	}
 }
+
+// TestGold_HRLeaveAgreesWithClickHouse: pengajuan dihitung dari semua status,
+// hari hanya dari APPROVED, jenis di luar ANNUAL/SICK/UNPAID masuk "other", dan
+// pengajuan yang berubah status sesudah ditulis pertama kali memakai versi baru.
+func TestGold_HRLeaveAgreesWithClickHouse(t *testing.T) {
+	ctx := context.Background()
+	lake := testLake(t)
+	companyID := uuid.New()
+	v1, v2 := time.Now().Add(-time.Hour), time.Now()
+
+	pending := hrLeave(companyID, "ANNUAL", "PENDING", 5, "2026-08-03")
+	approved := pending
+	approved.Status = "APPROVED" // disetujui sesudah versi 1
+	batches := []struct {
+		rows []ch.HRLeaveRow
+		at   time.Time
+	}{
+		{[]ch.HRLeaveRow{pending}, v1},
+		{[]ch.HRLeaveRow{
+			approved,
+			hrLeave(companyID, "SICK", "APPROVED", 2, "2026-08-10"),
+			hrLeave(companyID, "UNPAID", "APPROVED", 1, "2026-08-11"),
+			hrLeave(companyID, "MATERNITY", "APPROVED", 90, "2026-08-12"),
+			hrLeave(companyID, "ANNUAL", "REJECTED", 7, "2026-08-13"), // ditolak: hanya dihitung sebagai pengajuan
+			hrLeave(companyID, "SICK", "CANCELLED", 3, "2026-09-01"),  // bulan tanpa hari disetujui
+			hrLeave(uuid.New(), "ANNUAL", "APPROVED", 9, "2026-08-03"),
+		}, v2},
+	}
+	for _, b := range batches {
+		if err := chClient.InsertHRLeaveRequests(ctx, b.rows, b.at); err != nil {
+			t.Fatal(err)
+		}
+		if err := lake.WriteJSONLines(ctx, hrLeaveSourceTable, b.rows, b.at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, e := range lake.BuildAll(ctx, nil, true).Errors {
+		t.Errorf("BuildAll: %s", e)
+	}
+
+	want, err := chClient.HRLeaveMonthlySummary(ctx, companyID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := readGold[datalake.HRLeaveMonthlyRow](t, lake, datalake.GoldHRLeaveMonthly, companyID)
+	if len(want) != 2 || len(got) != 2 {
+		t.Fatalf("leave months: clickhouse=%d gold=%d, want 2 each: %+v", len(want), len(got), got)
+	}
+	for i := range want {
+		g, w := got[i], want[i]
+		if g.Month != w.Month || uint64(g.TotalRequests) != w.TotalRequests || uint64(g.ApprovedCount) != w.ApprovedCount ||
+			g.AnnualDays != w.AnnualDays || g.SickDays != w.SickDays || g.UnpaidDays != w.UnpaidDays || g.OtherDays != w.OtherDays {
+			t.Errorf("%s: gold %+v != clickhouse %+v", w.Month, g, w)
+		}
+	}
+	// Agustus: 5 pengajuan, 4 disetujui; hari 5/2/1/90 (REJECTED 7 tidak ikut).
+	if got[0].TotalRequests != 5 || got[0].ApprovedCount != 4 || got[0].AnnualDays != 5 || got[0].OtherDays != 90 {
+		t.Errorf("Aug = %+v, want 5 pengajuan / 4 disetujui / annual 5 / other 90", got[0])
+	}
+	if got[1].ApprovedCount != 0 || got[1].SickDays != 0 {
+		t.Errorf("Sep = %+v, want tanpa hari disetujui", got[1])
+	}
+}

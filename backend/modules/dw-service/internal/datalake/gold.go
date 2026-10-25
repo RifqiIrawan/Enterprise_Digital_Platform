@@ -38,6 +38,7 @@ const (
 	GoldEcommerceMonthly  = "ecommerce_monthly"
 	GoldTicketingMonthly  = "ticketing_monthly"
 	GoldFleetMonthly      = "fleet_monthly"
+	GoldHRLeaveMonthly    = "hr_leave_monthly"
 )
 
 type InventoryMonthlyRow struct {
@@ -129,6 +130,10 @@ func (c *Client) BuildGold(ctx context.Context) ([]GoldStats, error) {
 	if err != nil {
 		return nil, err
 	}
+	leave, err := c.buildHRLeaveMonthly(ctx)
+	if err != nil {
+		return nil, err
+	}
 	return []GoldStats{
 		{Dataset: GoldFinanceMonthly, Rows: fin},
 		{Dataset: GoldSalesMonthly, Rows: sales},
@@ -140,6 +145,7 @@ func (c *Client) BuildGold(ctx context.Context) ([]GoldStats, error) {
 		{Dataset: GoldEcommerceMonthly, Rows: ecom},
 		{Dataset: GoldTicketingMonthly, Rows: tick},
 		{Dataset: GoldFleetMonthly, Rows: fleet},
+		{Dataset: GoldHRLeaveMonthly, Rows: leave},
 	}, nil
 }
 
@@ -860,4 +866,72 @@ func (c *Client) buildFleetMonthly(ctx context.Context) (int, error) {
 		buf.WriteByte('\n')
 	}
 	return len(keys), c.put(ctx, goldKey(GoldFleetMonthly), buf.Bytes())
+}
+
+// HRLeaveMonthlyRow: pengajuan cuti per bulan start_date (kolom Date). Jumlah
+// pengajuan menghitung SEMUA status (beban administrasi nyata); jumlah HARI
+// hanya dari yang APPROVED, karena cuti yang ditolak tidak pernah diambil.
+type HRLeaveMonthlyRow struct {
+	CompanyID     string `json:"company_id"`
+	Month         string `json:"month"` // YYYY-MM-01
+	TotalRequests int    `json:"total_requests"`
+	ApprovedCount int    `json:"approved_count"`
+	AnnualDays    int64  `json:"annual_days"`
+	SickDays      int64  `json:"sick_days"`
+	UnpaidDays    int64  `json:"unpaid_days"`
+	OtherDays     int64  `json:"other_days"`
+}
+
+func (c *Client) buildHRLeaveMonthly(ctx context.Context) (int, error) {
+	agg := map[monthKey]*HRLeaveMonthlyRow{}
+	err := c.EachSilver(ctx, "hr_leave_requests", func(l []byte) error {
+		var r struct {
+			CompanyID string
+			StartDate string
+			Status    string
+			LeaveType string
+			TotalDays int64
+		}
+		if err := json.Unmarshal(l, &r); err != nil {
+			return fmt.Errorf("gold hr leave: baris Silver rusak: %w", err)
+		}
+		month, ok := monthOf(r.StartDate)
+		if !ok {
+			return nil
+		}
+		k := monthKey{r.CompanyID, month}
+		row := agg[k]
+		if row == nil {
+			row = &HRLeaveMonthlyRow{CompanyID: r.CompanyID, Month: month}
+			agg[k] = row
+		}
+		row.TotalRequests++
+		if r.Status != "APPROVED" {
+			return nil
+		}
+		row.ApprovedCount++
+		switch r.LeaveType {
+		case "ANNUAL":
+			row.AnnualDays += r.TotalDays
+		case "SICK":
+			row.SickDays += r.TotalDays
+		case "UNPAID":
+			row.UnpaidDays += r.TotalDays
+		default:
+			row.OtherDays += r.TotalDays
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
+
+	keys := sortedMonthKeys(agg)
+	var buf bytes.Buffer
+	for _, k := range keys {
+		b, _ := json.Marshal(agg[k])
+		buf.Write(b)
+		buf.WriteByte('\n')
+	}
+	return len(keys), c.put(ctx, goldKey(GoldHRLeaveMonthly), buf.Bytes())
 }

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import apiClient from '../../services/apiClient.js'
 import GroupedBarChart from '../aibi/GroupedBarChart.jsx'
-import { FINANCE_SERIES, SALES_SERIES, STOCK_SERIES, PRODUCTION_DOWNTIME_SERIES, PRODUCTION_OEE_SERIES, QC_SERIES, PRODUCTION_SERIES, ECOMMERCE_SERIES, TICKETING_SERIES, FLEET_DELIVERY_SERIES, formatPercent } from '../bi/chartSeries.js'
+import { FINANCE_SERIES, SALES_SERIES, STOCK_SERIES, PRODUCTION_DOWNTIME_SERIES, PRODUCTION_OEE_SERIES, QC_SERIES, PRODUCTION_SERIES, ECOMMERCE_SERIES, TICKETING_SERIES, FLEET_DELIVERY_SERIES, HR_LEAVE_SERIES, formatPercent } from '../bi/chartSeries.js'
 import { useCompany } from '../../store/CompanyContext.jsx'
 import { usePagePermission } from '../../store/PermissionContext.jsx'
 
@@ -66,6 +66,7 @@ function DataLakePage() {
   const [ecommerce, setEcommerce] = useState(null)
   const [ticketing, setTicketing] = useState(null)
   const [fleet, setFleet] = useState(null)
+  const [hrLeave, setHrLeave] = useState(null)
   const [goldError, setGoldError] = useState('')
   const [reconcile, setReconcile] = useState(null)
   const [reconcileError, setReconcileError] = useState('')
@@ -87,8 +88,9 @@ function DataLakePage() {
       apiClient.get('/api/dw/lake/gold/ecommerce-monthly', { params }),
       apiClient.get('/api/dw/lake/gold/ticketing-monthly', { params }),
       apiClient.get('/api/dw/lake/gold/fleet-monthly', { params }),
+      apiClient.get('/api/dw/lake/gold/hr-leave-monthly', { params }),
     ])
-      .then(([f, s, i, d, o, q, pr, ec, tk, fl]) => {
+      .then(([f, s, i, d, o, q, pr, ec, tk, fl, hl]) => {
         setFinance(toSeries(f.data, ['revenue', 'expense']))
         setSales(toSeries(s.data, ['sales_value']))
         setInventory(toSeries(i.data, ['stock_in', 'stock_out']))
@@ -99,6 +101,7 @@ function DataLakePage() {
         setEcommerce(toSeries(ec.data, ['revenue']))
         setTicketing(toSeries(tk.data, ['resolved_count', 'open_count']))
         setFleet(toSeries(fl.data, ['delivered_count', 'cancelled_count']))
+        setHrLeave(toSeries(hl.data, ['annual_days', 'sick_days', 'unpaid_days', 'other_days']))
       })
       .catch((err) => {
         setFinance([])
@@ -111,6 +114,7 @@ function DataLakePage() {
         setEcommerce([])
         setTicketing([])
         setFleet([])
+        setHrLeave([])
         setGoldError(
           err.response?.status === 503
             ? 'Data lake (MinIO) tidak tersedia.'
@@ -240,6 +244,13 @@ function DataLakePage() {
         data={fleet}
         series={FLEET_DELIVERY_SERIES}
         formatValue={number}
+      />
+      <GoldChart
+        title="Hari Cuti Disetujui per Bulan"
+        hint="Dataset hr_leave_monthly (hanya cuti APPROVED, menurut tanggal mulai)"
+        data={hrLeave}
+        series={HR_LEAVE_SERIES}
+        formatValue={(v) => `${number(v)} hari`}
       />
 
       <div className="card p-3">

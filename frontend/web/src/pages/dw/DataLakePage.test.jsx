@@ -67,6 +67,10 @@ function mockApi({ gold = {}, rec = reconcile } = {}) {
       return Promise.resolve({
         data: gold.fleet ?? [{ company_id: 'company-1', month: '2026-07-01', total_deliveries: 6, delivered_count: 4, cancelled_count: 1, avg_delivery_hours: 2.5 }],
       })
+    if (url.includes('hr-leave-monthly'))
+      return Promise.resolve({
+        data: gold.hrLeave ?? [{ company_id: 'company-1', month: '2026-07-01', total_requests: 5, approved_count: 4, annual_days: 5, sick_days: 2, unpaid_days: 1, other_days: 0 }],
+      })
     if (url.includes('reconcile')) return Promise.resolve({ data: rec })
     return Promise.resolve({ data: [] })
   })
@@ -160,6 +164,16 @@ describe('DataLakePage', () => {
     expect(await screen.findByText('Pengiriman per Bulan Jadwal')).toBeTruthy()
     await waitFor(() =>
       expect(apiClient.get).toHaveBeenCalledWith('/api/dw/lake/gold/fleet-monthly', { params: { company_id: 'company-1' } })
+    )
+    expect(screen.queryAllByText(/Dataset Gold kosong/).length).toBe(0)
+  })
+
+  it('meminta Gold cuti dan menggambar chartnya', async () => {
+    mockApi()
+    render(<DataLakePage />)
+    expect(await screen.findByText('Hari Cuti Disetujui per Bulan')).toBeTruthy()
+    await waitFor(() =>
+      expect(apiClient.get).toHaveBeenCalledWith('/api/dw/lake/gold/hr-leave-monthly', { params: { company_id: 'company-1' } })
     )
     expect(screen.queryAllByText(/Dataset Gold kosong/).length).toBe(0)
   })
