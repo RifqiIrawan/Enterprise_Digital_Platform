@@ -29,15 +29,21 @@ BI layer EDP adalah **React SPA** (`frontend/web/`) yang mengkonsumsi semua serv
 | Path | Komponen | Fungsi |
 |------|----------|--------|
 | `/login` | LoginPage | Auth dengan JWT |
-| `/dashboard` | DashboardPage | Overview + navigasi |
+| `/` | DashboardPage | Overview + navigasi (tidak ada `/dashboard`) |
 | `/admin/roles` | RoleListPage, RoleCreatePage | Manajemen role |
 | `/admin/roles/:id/permissions` | RolePermissionMatrixPage | Matrix permission per role |
 | `/admin/users` | UserRoleAssignmentPage | Assign role ke user |
+| `/admin/roles/new` | RoleCreatePage | Buat role baru |
+| `/admin/companies` | CompanyListPage | CRUD company |
+| `/admin/branches` | BranchListPage | CRUD cabang (per company) |
+| `/admin/departments` | DepartmentListPage | CRUD departemen (per company) |
+| `/admin/audit-logs` | AuditLogPage | Jejak audit dari audit-service |
+| `/profile` | ProfilePage | Profil sendiri dan ganti password |
 
 ### Finance
 | Path | Komponen | Fungsi |
 |------|----------|--------|
-| `/finance/chart-of-accounts` | ChartOfAccountsPage | CoA CRUD |
+| `/finance/accounts` | ChartOfAccountsPage | CoA CRUD |
 | `/finance/journal` | JournalPage | Journal Entry (DRAFT → POST) |
 | `/finance/invoices` | InvoicesPage | Invoice AR/AP |
 | `/finance/ar-ap` | ArApPage | Summary AR/AP |
@@ -48,20 +54,26 @@ BI layer EDP adalah **React SPA** (`frontend/web/`) yang mengkonsumsi semua serv
 | `/hr/employees` | EmployeesPage | CRUD karyawan |
 | `/hr/attendance` | AttendancePage | Log absensi |
 | `/hr/payroll` | PayrollPage | Payroll run + posting ke GL |
+| `/hr/leave` | LeavePage | Pengajuan cuti (submit → approve/reject); cuti berbayar yang disetujui dihitung sebagai hadir pada payroll, cuti tanpa gaji tidak |
+| `/hr/overtime` | OvertimePage | Pengajuan lembur (approve/reject); lembur APPROVED menambah gross payroll |
+| `/hr/holidays` | HolidaysPage | Master hari libur |
+| `/hr/leave-quota` | LeaveQuotaPage | Kuota cuti per karyawan |
+| `/hr/kpi-indicators` | KpiIndicatorsPage | Master indikator KPI |
+| `/hr/kpi-reviews` | KpiReviewsPage | Penilaian KPI (submit → approve/reject) |
 
 ### Sales
 | Path | Komponen | Fungsi |
 |------|----------|--------|
 | `/sales/customers` | CustomersPage | CRUD customer |
-| `/sales/quotations` | QuotationsPage | Quotation lifecycle |
-| `/sales/orders` | SalesOrdersPage | SO lifecycle (Confirm→Fulfill→Invoice) |
+| `/sales/quotations` | QuotationsPage | Quotation lifecycle; quotation DRAFT bisa diedit |
+| `/sales/orders` | SalesOrdersPage | SO lifecycle (Confirm→Fulfill→Invoice); SO DRAFT bisa diedit |
 
 ### Purchasing
 | Path | Komponen | Fungsi |
 |------|----------|--------|
 | `/purchasing/suppliers` | SuppliersPage | CRUD supplier |
-| `/purchasing/requisitions` | RequisitionsPage | PR lifecycle |
-| `/purchasing/purchase-orders` | PurchaseOrdersPage | PO lifecycle (Confirm→Receive→Invoice) |
+| `/purchasing/requisitions` | RequisitionsPage | PR lifecycle; PR DRAFT bisa diedit |
+| `/purchasing/orders` | PurchaseOrdersPage | PO lifecycle (Confirm→Receive→Invoice); PO DRAFT bisa diedit |
 
 ### Warehouse
 | Path | Komponen | Fungsi |
@@ -77,12 +89,17 @@ BI layer EDP adalah **React SPA** (`frontend/web/`) yang mengkonsumsi semua serv
 |------|----------|--------|
 | `/production/bom` | BomPage | Bill of Material: buat dan sunting komponen / formula (persen per batch) |
 | `/production/oee` | OeePage | OEE per mesin (Availability × Performance × Quality) dan penyebab downtime dengan kumulatif Pareto |
-| `/production/work-orders` | WorkOrdersPage | WO lifecycle |
+| `/production/work-orders` | WorkOrdersPage | WO lifecycle; WO DRAFT bisa diedit (kebutuhan komponen dihitung ulang dari BOM) |
+| `/production/machines` | MachinesPage | Master mesin dan ideal cycle time |
+| `/production/shifts` | ShiftsPage | Master shift dan menit istirahat |
+| `/production/runs` | ProductionRunsPage | Eksekusi produksi (MES): mulai run, catat output dan downtime, tutup run |
 | `/production/schedule` | ProductionSchedulePage | View WO by date |
 | `/qc/standards` | QualityStandardsPage | Standar mutu per produk |
 | `/qc/inspections` | QualityInspectionsPage | Inspeksi (PASS/FAIL/PARTIAL otomatis) |
 | `/asset/register` | AssetRegisterPage | CRUD aset |
 | `/asset/maintenance` | MaintenanceSchedulePage | Jadwal maintenance |
+| `/asset/calibration` | CalibrationPage | Jadwal kalibrasi (selesai/batal); sertifikat masih berupa nomor, belum lampiran berkas |
+| `/asset/depreciation` | DepreciationPage | Run penyusutan aset dan posting ke GL |
 
 ### IoT
 | Path | Komponen | Fungsi |
@@ -163,6 +180,10 @@ useEffect(() => {
 ```
 
 ---
+
+## Dokumen DRAFT yang bisa diedit
+
+Quotation, sales order, purchase order, requisition, dan work order bisa diedit (tombol **Edit** pada baris berstatus DRAFT; `PUT /{resource}/{id}` di service-nya). Begitu dikirim, di-confirm, atau diajukan, isinya terkunci dan server menjawab 409; perubahan sesudah itu lewat dokumen baru. Nomor dokumen tidak berubah. Kondisi DRAFT diperiksa di dalam `UPDATE` itu sendiri, jadi dokumen yang di-confirm di antara dua klik tetap ditolak.
 
 ## DataTable Component
 

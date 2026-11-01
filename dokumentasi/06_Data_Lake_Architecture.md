@@ -20,15 +20,39 @@ Data lake EDP adalah **medallion tiga lapis (Bronze → Silver → Gold)** di at
 |-------|--------|-----|
 | Bronze | `<fact>/YYYY/MM/DD/<unix-nano>.jsonl` | Raw, append-only; baris yang berubah muncul berkali-kali |
 | Silver | `silver/<fact>/current.jsonl` (+ `rejected.jsonl` bila ada) | Versi terbaru per `(CompanyID, id)`, terurut, deterministik |
-| Gold | `gold/finance_monthly.jsonl`, `gold/sales_monthly.jsonl` | Revenue/expense dan nilai penjualan per company per bulan |
+| Gold | `gold/<dataset>.jsonl` (15 dataset, lihat tabel di bawah) | Agregat siap-pakai per company: kebanyakan per bulan, selebihnya per periode, stage, supplier, atau proyek |
 
 **Silver** memakai aturan yang sama dengan `ReplacingMergeTree(synced_at)` di ClickHouse: kunci `(CompanyID, id)`, `synced_at` terbesar menang. Baris tanpa id/company, dengan UUID kosong, atau bukan JSON tidak dibuang diam-diam — dihitung dan disimpan di `rejected.jsonl`. Selalu berlaku `bronze_rows = silver_rows + duplicates_dropped + rejected`. Build-nya full rebuild dan idempotent (dua build berturut-turut menghasilkan berkas identik).
 
 **Gold** memakai aturan bisnis yang identik dengan `MonthlyFinanceSummary` (hanya jurnal POSTED; revenue = kredit akun REVENUE; expense = debit akun EXPENSE) dan `MonthlySalesSummary` (DRAFT dan CANCELLED dikecualikan). `TestGold_AgreesWithClickHouse` membandingkan keduanya angka demi angka terhadap ClickHouse dan MinIO sungguhan, dengan data yang sengaja memuat baris yang berubah status.
 
+**Dataset Gold.** Tiap dataset punya tes rekonsiliasi terhadap query ClickHouse yang setara (`internal/etl/lake_gold_test.go`, 13 fungsi tes `TestGold_*AgreesWithClickHouse`; `TestGold_AgreesWithClickHouse` mencakup finance, sales, dan inventory). Aturannya SENGAJA sama dengan query ClickHouse-nya: dua tempat yang menjawab pertanyaan yang sama dengan dua angka berbeda lebih buruk daripada hanya punya satu. Nilai "null" berarti tidak bisa dihitung (bukan nol).
+
+| Dataset | Kunci | Aturan |
+|---------|-------|--------|
+| `finance_monthly` | company, bulan | Hanya jurnal POSTED; revenue = kredit akun REVENUE, expense = debit akun EXPENSE |
+| `sales_monthly` | company, bulan | DRAFT dan CANCELLED dikecualikan |
+| `inventory_monthly` | company, bulan | Kuantitas stok masuk (IN) dan keluar (OUT); tipe lain tidak dihitung |
+| `downtime_monthly` | company, bulan, alasan | Menit downtime per alasan (komposisi alasan tidak hilang) |
+| `oee_monthly` | company, bulan | Hanya run CLOSED; komponen (menit, unit) dan persen availability/performance/quality/OEE; faktor yang tak terhitung = null |
+| `qc_monthly` | company, bulan | Cacah inspeksi per hasil + kuantitas; defect rate dari kuantitas, null bila tanpa unit |
+| `production_monthly` | company, bulan (planned_start_date) | Rencana dari SEMUA work order, realisasi hanya dari yang COMPLETED; achievement null bila tanpa rencana |
+| `ecommerce_monthly` | company, bulan | CANCELLED dibuang; avg order value per ORDER unik, bukan per baris |
+| `ticketing_monthly` | company, bulan (UTC) | Satu-satunya Gold dari kolom DateTime: bulan dihitung dalam UTC (bukan awalan teks Bronze); lama selesai = selisih BATAS menit |
+| `fleet_monthly` | company, bulan (scheduled_date) | Lama pengiriman hanya untuk DELIVERED yang punya dispatched_at dan delivered_at |
+| `hr_leave_monthly` | company, bulan (start_date) | Jumlah pengajuan semua status; HARI hanya dari APPROVED. **Dibatasi ke menu `/bi/hr`** |
+| `payroll_period` | company, periode ("YYYY-MM") | Hanya run POSTED; kehadiran = total hari hadir / total hari kerja. **Dibatasi ke `/bi/finance` dan `/bi/hr`** |
+| `purchasing_supplier` | company, supplier | Hanya PO RECEIVED/INVOICED; order dihitung atas PO unik |
+| `crm_pipeline` | company, stage | Semua stage termasuk WON/LOST, urut menurut tahap; terbobot = jumlah x probability / 100 |
+| `project_cost` | company, proyek | Hanya timesheet POSTED (satu-satunya status yang biayanya sudah masuk jurnal finance) |
+
+Fact yang belum punya Gold: `asset_maintenance`, `iot_readings`, `hr_kpi_reviews` (yang terakhir butuh rule gateway sempit seperti SDM, karena nilai KPI bukan angka perusahaan).
+
+**Hak akses.** Wildcard gateway `/api/dw/lake/gold/*` mengizinkan dashboard AI/BI, Eksekutif, Keuangan, dan Penjualan. Dataset dari fact sensitif (SDM) punya rule sendiri yang tidak lebih longgar daripada endpoint analytics yang setara; `TestHRGoldIsNoBroaderThanHRAnalytics` menjaganya. Dataset Gold baru dari fact sensitif harus mendapat rule sempit yang sama.
+
 **Build Silver inkremental.** Silver disimpan terurut menurut kunci `(CompanyID, id)`, ditemani `silver/<fact>/_state.json` berisi penanda objek Bronze terakhir yang sudah "mengendap" (umur > 10 menit, `settleLag`). Build berikutnya hanya membaca objek Bronze yang lebih baru dari penanda dan menggabungkannya ke Silver lama sebagai **aliran** (merge dua daftar terurut, baris demi baris; versi delta menang pada kunci yang sama), dengan pemangkasan baris yang dihapus di sumber dilakukan saat baris lewat. Silver lama tidak pernah dimuat utuh ke memori; Gold dan rekonsiliasi juga membaca Silver secara streaming (`EachSilver`/`CountSilver`). Objek yang lebih muda dari `settleLag` dibaca ulang tiap build (idempoten), karena batch ETL dan streaming ETL bisa menulis objek dengan key yang lebih lama sesudah build membaca daftar objek. Build **penuh** dari seluruh Bronze dijalankan kalau tidak ada state yang valid atau Silver lama hilang, tiap 24 jam (`fullRebuildEvery`), dengan `?full=true`, dan otomatis sekali kalau Silver lama ternyata rusak atau tidak terurut. `SilverStats` menambah `mode` (`full`/`incremental`) dan `previous_silver_rows`; invarian menjadi `previous + bronze = silver + duplikat + rejected + pruned`, dan `rejected.jsonl` bertambah tanpa duplikat. Ticker memakai build inkremental.
 
-**Endpoint** (lewat gateway): `POST /api/dw/lake/build` (Create pada menu Sync Status) membangun Silver (inkremental) lalu Gold, dan `?full=true` memaksa Silver dibangun penuh dari seluruh Bronze; `GET /api/dw/lake/gold/{finance-monthly|sales-monthly}?company_id=` membaca Gold. Selain lewat endpoint, dw-service menjalankan build + rekonsiliasi **otomatis** tiap `DW_LAKE_BUILD_INTERVAL_SECONDS` (default 3600; 0 = mati; di Kubernetes dan kedua env example). Interval-nya terpisah dari sync 5 menit karena build membaca seluruh Bronze, dan putaran pertama menunggu satu interval penuh setelah start. Log hanya mencatat **perubahan** status per fact (selisih baru, pulih, atau tidak bisa diperiksa) plus ringkasan "N/17 facts match"; keadaan tetap seperti `EXTRA_IN_LAKE` permanen tidak memenuhi log tiap jam, sedangkan galat build dicatat setiap putaran. Backfill sengaja TIDAK otomatis: log hanya menunjuk ke `POST /api/dw/lake/backfill`.
+**Endpoint** (lewat gateway): `POST /api/dw/lake/build` (Create pada menu Sync Status) membangun Silver (inkremental) lalu Gold, dan `?full=true` memaksa Silver dibangun penuh dari seluruh Bronze; `GET /api/dw/lake/gold/{finance-monthly|sales-monthly|inventory-monthly|downtime-monthly|oee-monthly|qc-monthly|production-monthly|ecommerce-monthly|ticketing-monthly|fleet-monthly|hr-leave-monthly|payroll-period|purchasing-supplier|crm-pipeline|project-cost}?company_id=` membaca Gold. Halaman `/dw/data-lake` juga punya tombol **Backfill Bronze** (`POST /api/dw/lake/backfill`, dengan konfirmasi) dan kartu **Putar Ulang Dead-Letter** (`POST /api/dw/streaming/replay`, topik dari `GET /api/dw/streaming/topics`); keduanya butuh hak Create pada menu Sync Status. Selain lewat endpoint, dw-service menjalankan build + rekonsiliasi **otomatis** tiap `DW_LAKE_BUILD_INTERVAL_SECONDS` (default 3600; 0 = mati; di Kubernetes dan kedua env example). Interval-nya terpisah dari sync 5 menit karena build membaca seluruh Bronze, dan putaran pertama menunggu satu interval penuh setelah start. Log hanya mencatat **perubahan** status per fact (selisih baru, pulih, atau tidak bisa diperiksa) plus ringkasan "N/17 facts match"; keadaan tetap seperti `EXTRA_IN_LAKE` permanen tidak memenuhi log tiap jam, sedangkan galat build dicatat setiap putaran. Backfill sengaja TIDAK otomatis: log hanya menunjuk ke `POST /api/dw/lake/backfill`.
 
 **Backfill dan rekonsiliasi.** ETL biasa hanya membaca baris di atas watermark, jadi baris yang sudah tersalin ke ClickHouse *sebelum* lake dipasang (atau saat penulisan ke lake gagal) tidak pernah masuk Bronze — dan Gold yang dibangun di atasnya kekurangan angka. (Watermark disimpan sebagai `DateTime` detik penuh dan ekstraknya `>=`, jadi baris terbaru dibaca ulang tiap sync; itu sebabnya Bronze penuh duplikat, dan celahnya hanya menimpa baris yang sudah *di bawah* watermark.) Dua endpoint menutupnya:
 
@@ -123,7 +147,7 @@ Satu-satunya pemakaian reflection di seluruh codebase — trade-off yang disenga
 - Tanpa dependency baru: tidak ada JVM/Python di image maupun CI.
 - ClickHouse tetap menjadi tempat query analitik interaktif; Gold di MinIO adalah salinan agregat yang bisa dikonsumsi alat lain tanpa menyentuh ClickHouse.
 
-**Batas yang perlu diketahui**: Gold baru dua dataset (yang punya padanan ClickHouse untuk dibandingkan). Dataset lain ditambahkan dengan pola yang sama, bersama padanannya. Kalau Silver satu fact gagal dibangun, Gold tetap dihitung dari Silver lama — baca `errors` di respons build sebelum mempercayai angka Gold.
+**Batas yang perlu diketahui**: Gold ada untuk 15 dari 18 fact (lihat tabel di atas); sisanya ditambahkan dengan pola yang sama, bersama tes rekonsiliasi terhadap padanan ClickHouse-nya. Tes Gold butuh ClickHouse dan MinIO hidup; tanpa itu tes di-skip dan `go test` tetap tampak `ok`. Kalau Silver satu fact gagal dibangun, Gold tetap dihitung dari Silver lama — baca `errors` di respons build sebelum mempercayai angka Gold.
 
 ## Batas Skala (hasil uji, 2026-09-27)
 
