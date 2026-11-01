@@ -35,6 +35,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /work-orders", h.listWorkOrders)
 	mux.HandleFunc("POST /work-orders", h.createWorkOrder)
 	mux.HandleFunc("GET /work-orders/{id}", h.getWorkOrder)
+	mux.HandleFunc("PUT /work-orders/{id}", h.updateWorkOrder)
 	mux.HandleFunc("POST /work-orders/{id}/start", h.startWorkOrder)
 	mux.HandleFunc("POST /work-orders/{id}/complete", h.completeWorkOrder)
 

@@ -196,24 +196,10 @@ func (h *Handler) createWorkOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	lines := make([]model.WorkOrderLine, 0, len(bomLines))
-	for i, bl := range bomLines {
-		quantityRequired := bl.QuantityPerUnit * req.QuantityPlanned
-		if batchCount != nil && bl.Percentage != nil {
-			quantityRequired = *bl.Percentage / 100 * *bom.BatchSize * float64(*batchCount)
-		}
-		var line model.WorkOrderLine
-		err := tx.QueryRow(ctx, `
-			INSERT INTO work_order_lines (work_order_id, line_number, component_product_id, quantity_required)
-			VALUES ($1, $2, $3, $4)
-			RETURNING id, work_order_id, line_number, component_product_id, quantity_required`,
-			wo.ID, i+1, bl.ComponentProductID, quantityRequired,
-		).Scan(&line.ID, &line.WorkOrderID, &line.LineNumber, &line.ComponentProductID, &line.QuantityRequired)
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "Gagal membuat baris kebutuhan komponen")
-			return
-		}
-		lines = append(lines, line)
+	lines, err := insertWorkOrderLines(ctx, tx, wo.ID, bom, bomLines, req.QuantityPlanned, batchCount)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "Gagal membuat baris kebutuhan komponen")
+		return
 	}
 
 	if err := tx.Commit(ctx); err != nil {
@@ -223,6 +209,31 @@ func (h *Handler) createWorkOrder(w http.ResponseWriter, r *http.Request) {
 
 	h.events.Publish("production.work_order.created", newAuditEvent("production.work_order.created", actorFromHeader(r), &wo.CompanyID, "create", "work_order", wo.ID, wo))
 	writeJSON(w, http.StatusCreated, workOrderWithLines{WorkOrder: wo, Lines: lines})
+}
+
+// insertWorkOrderLines men-snapshot kebutuhan komponen BOM untuk satu work
+// order. Dipakai createWorkOrder dan updateWorkOrder supaya work order yang
+// diedit dihitung persis seperti yang baru dibuat.
+func insertWorkOrderLines(ctx context.Context, tx pgx.Tx, workOrderID string, bom model.BillOfMaterial, bomLines []model.BOMLine, quantityPlanned float64, batchCount *int) ([]model.WorkOrderLine, error) {
+	lines := make([]model.WorkOrderLine, 0, len(bomLines))
+	for i, bl := range bomLines {
+		quantityRequired := bl.QuantityPerUnit * quantityPlanned
+		if batchCount != nil && bl.Percentage != nil {
+			quantityRequired = *bl.Percentage / 100 * *bom.BatchSize * float64(*batchCount)
+		}
+		var line model.WorkOrderLine
+		err := tx.QueryRow(ctx, `
+			INSERT INTO work_order_lines (work_order_id, line_number, component_product_id, quantity_required)
+			VALUES ($1, $2, $3, $4)
+			RETURNING id, work_order_id, line_number, component_product_id, quantity_required`,
+			workOrderID, i+1, bl.ComponentProductID, quantityRequired,
+		).Scan(&line.ID, &line.WorkOrderID, &line.LineNumber, &line.ComponentProductID, &line.QuantityRequired)
+		if err != nil {
+			return nil, err
+		}
+		lines = append(lines, line)
+	}
+	return lines, nil
 }
 
 func (h *Handler) fetchWorkOrderLines(ctx context.Context, workOrderID string) ([]model.WorkOrderLine, error) {

@@ -36,6 +36,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /requisitions", h.listRequisitions)
 	mux.HandleFunc("POST /requisitions", h.createRequisition)
 	mux.HandleFunc("GET /requisitions/{id}", h.getRequisition)
+	mux.HandleFunc("PUT /requisitions/{id}", h.updateRequisition)
 	mux.HandleFunc("POST /requisitions/{id}/submit", h.submitRequisition)
 	mux.HandleFunc("POST /requisitions/{id}/approve", h.approveRequisition)
 	mux.HandleFunc("POST /requisitions/{id}/reject", h.rejectRequisition)

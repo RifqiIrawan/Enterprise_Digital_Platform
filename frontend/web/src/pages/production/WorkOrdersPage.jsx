@@ -25,6 +25,7 @@ function WorkOrdersPage() {
   const [error, setError] = useState('')
 
   const [creating, setCreating] = useState(false)
+  const [editingId, setEditingId] = useState(null)
   const [form, setForm] = useState(emptyForm)
   const [formError, setFormError] = useState('')
   const [saving, setSaving] = useState(false)
@@ -75,25 +76,50 @@ function WorkOrdersPage() {
     setCreating(true)
   }
 
+  function closeForm() {
+    setCreating(false)
+    setEditingId(null)
+    setFormError('')
+  }
+
+  // Hanya DRAFT yang bisa diedit. Kebutuhan komponen dihitung ulang dari BOM
+  // yang dipilih saat disimpan, jadi daftar work order sudah cukup sebagai
+  // sumber nilai awal.
+  function startEdit(o) {
+    setForm({
+      bom_id: o.bom_id,
+      warehouse_id: o.warehouse_id,
+      quantity_planned: o.quantity_planned,
+      planned_start_date: String(o.planned_start_date).slice(0, 10),
+      planned_end_date: o.planned_end_date ? String(o.planned_end_date).slice(0, 10) : '',
+      notes: o.notes ?? '',
+    })
+    setFormError('')
+    setEditingId(o.id)
+  }
+
   async function handleSubmit(e) {
     e.preventDefault()
     setSaving(true)
     setFormError('')
     try {
-      await apiClient.post('/api/production/work-orders', {
-        company_id: companyId,
-        branch_id: branchId || null,
+      const payload = {
         bom_id: form.bom_id,
         warehouse_id: form.warehouse_id,
         quantity_planned: Number(form.quantity_planned) || 0,
         planned_start_date: form.planned_start_date,
         planned_end_date: form.planned_end_date || null,
         notes: form.notes,
-      })
-      setCreating(false)
+      }
+      if (editingId) {
+        await apiClient.put(`/api/production/work-orders/${editingId}`, payload)
+      } else {
+        await apiClient.post('/api/production/work-orders', { company_id: companyId, branch_id: branchId || null, ...payload })
+      }
+      closeForm()
       loadOrders(companyId, branchId)
     } catch (err) {
-      setFormError(err.response?.data?.error ?? 'Gagal membuat work order')
+      setFormError(err.response?.data?.error ?? (editingId ? 'Gagal menyimpan perubahan' : 'Gagal membuat work order'))
     } finally {
       setSaving(false)
     }
@@ -179,6 +205,11 @@ function WorkOrdersPage() {
       render: (o) => (
         <div className="d-flex gap-1 justify-content-end">
           {can('update') && o.status === 'DRAFT' && (
+            <button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => startEdit(o)}>
+              Edit
+            </button>
+          )}
+          {can('update') && o.status === 'DRAFT' && (
             <button type="button" className="btn btn-sm btn-outline-info" disabled={actingId === o.id} onClick={() => handleStart(o.id)}>
               Mulai
             </button>
@@ -217,17 +248,17 @@ function WorkOrdersPage() {
         <DataTable columns={columns} data={orders} loading={loading} searchPlaceholder="Cari no. work order..." emptyMessage="Belum ada work order." />
       </div>
 
-      {creating && (
+      {(creating || editingId) && (
         <Modal
-          title="Buat Work Order"
-          onClose={() => setCreating(false)}
+          title={editingId ? 'Edit Work Order' : 'Buat Work Order'}
+          onClose={closeForm}
           footer={
             <>
-              <button type="button" className="btn btn-outline-secondary" onClick={() => setCreating(false)}>
+              <button type="button" className="btn btn-outline-secondary" onClick={closeForm}>
                 Batal
               </button>
               <button type="submit" form="wo-form" className="btn btn-primary" disabled={saving}>
-                {saving ? 'Menyimpan...' : 'Simpan sebagai Draft'}
+                {saving ? 'Menyimpan...' : editingId ? 'Simpan Perubahan' : 'Simpan sebagai Draft'}
               </button>
             </>
           }

@@ -290,6 +290,7 @@ var Rules = []Rule{
 	{"GET", "/api/purchasing/requisitions", need("/purchasing/requisitions", View)},
 	{"GET", "/api/purchasing/requisitions/*", need("/purchasing/requisitions", View)},
 	{"POST", "/api/purchasing/requisitions", need("/purchasing/requisitions", Create)},
+	{"PUT", "/api/purchasing/requisitions/*", need("/purchasing/requisitions", Update)},
 	{"POST", "/api/purchasing/requisitions/*/submit", need("/purchasing/requisitions", Update)},
 	{"POST", "/api/purchasing/requisitions/*/convert", need("/purchasing/requisitions", Update)},
 	{"POST", "/api/purchasing/requisitions/*/approve", need("/purchasing/requisitions", Approve)},
@@ -334,6 +335,7 @@ var Rules = []Rule{
 	{"GET", "/api/production/work-orders", viewAny("/production/work-orders", "/production/schedule", "/production/runs", "/qc/inspections")},
 	{"GET", "/api/production/work-orders/*", need("/production/work-orders", View)},
 	{"POST", "/api/production/work-orders", need("/production/work-orders", Create)},
+	{"PUT", "/api/production/work-orders/*", need("/production/work-orders", Update)},
 	{"POST", "/api/production/work-orders/*/start", need("/production/work-orders", Update)},
 	{"POST", "/api/production/work-orders/*/complete", need("/production/work-orders", Approve)},
 	// MES (Fase 3). Daftar mesin & shift adalah data acuan: form Eksekusi

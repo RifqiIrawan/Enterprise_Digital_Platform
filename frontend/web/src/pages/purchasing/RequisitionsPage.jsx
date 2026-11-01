@@ -34,6 +34,7 @@ function RequisitionsPage() {
   const [error, setError] = useState('')
 
   const [creating, setCreating] = useState(false)
+  const [editingId, setEditingId] = useState(null)
   const [form, setForm] = useState(emptyForm)
   const [formError, setFormError] = useState('')
   const [saving, setSaving] = useState(false)
@@ -76,14 +77,42 @@ function RequisitionsPage() {
 
   const subtotal = form.lines.reduce((sum, l) => sum + (Number(l.quantity) || 0) * (Number(l.estimated_price) || 0), 0)
 
+  function closeForm() {
+    setCreating(false)
+    setEditingId(null)
+    setForm(emptyForm)
+    setFormError('')
+  }
+
+  // Hanya DRAFT yang bisa diedit; baris diambil dari detail karena daftar
+  // requisition tidak memuat barisnya.
+  async function startEdit(pr) {
+    setError('')
+    try {
+      const { data } = await apiClient.get(`/api/purchasing/requisitions/${pr.id}`)
+      setForm({
+        requested_by: data.requested_by ?? '',
+        pr_date: String(data.pr_date).slice(0, 10),
+        notes: data.notes ?? '',
+        lines: data.lines.map((l) => ({
+          product_name: l.product_name,
+          description: l.description ?? '',
+          quantity: l.quantity,
+          estimated_price: l.estimated_price,
+        })),
+      })
+      setEditingId(pr.id)
+    } catch {
+      setError('Gagal memuat detail requisition.')
+    }
+  }
+
   async function handleSubmit(e) {
     e.preventDefault()
     setSaving(true)
     setFormError('')
     try {
-      await apiClient.post('/api/purchasing/requisitions', {
-        company_id: companyId,
-        branch_id: branchId || null,
+      const payload = {
         requested_by: form.requested_by,
         pr_date: form.pr_date,
         notes: form.notes,
@@ -95,12 +124,16 @@ function RequisitionsPage() {
             quantity: Number(l.quantity) || 0,
             estimated_price: Number(l.estimated_price) || 0,
           })),
-      })
-      setCreating(false)
-      setForm(emptyForm)
+      }
+      if (editingId) {
+        await apiClient.put(`/api/purchasing/requisitions/${editingId}`, payload)
+      } else {
+        await apiClient.post('/api/purchasing/requisitions', { company_id: companyId, branch_id: branchId || null, ...payload })
+      }
+      closeForm()
       loadRequisitions(companyId, branchId)
     } catch (err) {
-      setFormError(err.response?.data?.error ?? 'Gagal membuat purchase requisition')
+      setFormError(err.response?.data?.error ?? (editingId ? 'Gagal menyimpan perubahan' : 'Gagal membuat purchase requisition'))
     } finally {
       setSaving(false)
     }
@@ -168,6 +201,11 @@ function RequisitionsPage() {
       cellClassName: 'text-end',
       render: (pr) => (
         <div className="d-flex gap-1 justify-content-end">
+          {can('update') && pr.status === 'DRAFT' && (
+            <button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => startEdit(pr)}>
+              Edit
+            </button>
+          )}
           {pr.status === 'DRAFT' && (
             <button type="button" className="btn btn-sm btn-outline-info" disabled={actingId === pr.id} onClick={() => handleAction(pr.id, 'submit')}>
               Ajukan
@@ -224,17 +262,17 @@ function RequisitionsPage() {
         />
       </div>
 
-      {creating && (
+      {(creating || editingId) && (
         <Modal
-          title="Buat Purchase Requisition"
-          onClose={() => setCreating(false)}
+          title={editingId ? 'Edit Purchase Requisition' : 'Buat Purchase Requisition'}
+          onClose={closeForm}
           footer={
             <>
-              <button type="button" className="btn btn-outline-secondary" onClick={() => setCreating(false)}>
+              <button type="button" className="btn btn-outline-secondary" onClick={closeForm}>
                 Batal
               </button>
               <button type="submit" form="pr-form" className="btn btn-primary" disabled={saving}>
-                {saving ? 'Menyimpan...' : 'Simpan sebagai Draft'}
+                {saving ? 'Menyimpan...' : editingId ? 'Simpan Perubahan' : 'Simpan sebagai Draft'}
               </button>
             </>
           }
