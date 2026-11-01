@@ -87,6 +87,7 @@ function mockApi({ gold = {}, rec = reconcile } = {}) {
       return Promise.resolve({
         data: gold.project ?? [{ company_id: 'company-1', project_code: 'PRJ-A', project_name: 'Proyek A', project_status: 'ACTIVE', timesheet_count: 2, posted_hours: '10', posted_amount: '1000' }],
       })
+    if (url.includes('streaming/topics')) return Promise.resolve({ data: ['finance.journal.posted', 'sales.order.fulfilled'] })
     if (url.includes('reconcile')) return Promise.resolve({ data: rec })
     return Promise.resolve({ data: [] })
   })
@@ -247,6 +248,53 @@ describe('DataLakePage', () => {
       expect(apiClient.get).toHaveBeenCalledWith('/api/dw/lake/gold/project-cost', { params: { company_id: 'company-1' } })
     )
     expect(screen.queryAllByText(/Dataset Gold kosong/).length).toBe(0)
+  })
+
+  it('Backfill menampilkan ringkasan dan fact yang gagal', async () => {
+    mockApi()
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    apiClient.post.mockResolvedValue({
+      data: [
+        { fact: 'sales_order_lines', rows_written: 10 },
+        { fact: 'iot_readings', rows_written: 0, error: 'koneksi ditolak' },
+      ],
+    })
+    render(<DataLakePage />)
+    fireEvent.click(await screen.findByText('Backfill Bronze'))
+    expect(await screen.findByText(/Backfill selesai sebagian/)).toBeTruthy()
+    expect(screen.getByText(/koneksi ditolak/)).toBeTruthy()
+    expect(apiClient.post).toHaveBeenCalledWith('/api/dw/lake/backfill')
+  })
+
+  it('Backfill dibatalkan bila konfirmasi ditolak', async () => {
+    mockApi()
+    apiClient.post.mockClear()
+    vi.spyOn(window, 'confirm').mockReturnValue(false)
+    render(<DataLakePage />)
+    fireEvent.click(await screen.findByText('Backfill Bronze'))
+    expect(apiClient.post).not.toHaveBeenCalled()
+  })
+
+  it('memutar ulang dead-letter untuk topic terpilih', async () => {
+    mockApi()
+    apiClient.post.mockResolvedValue({ data: { topic: 'sales.order.fulfilled', replayed: 7 } })
+    render(<DataLakePage />)
+    await screen.findByRole('option', { name: 'sales.order.fulfilled' })
+    fireEvent.change(screen.getByLabelText('Topic'), { target: { value: 'sales.order.fulfilled' } })
+    fireEvent.change(screen.getByLabelText('Jumlah maks.'), { target: { value: '50' } })
+    fireEvent.click(screen.getByText('Putar Ulang'))
+    expect(await screen.findByText(/7 event dikembalikan/)).toBeTruthy()
+    expect(apiClient.post).toHaveBeenCalledWith('/api/dw/streaming/replay', null, { params: { topic: 'sales.order.fulfilled', limit: 50 } })
+  })
+
+  it('tanpa hak create, tombol operasi dan kartu replay tidak tampil', async () => {
+    canCreate = false
+    mockApi()
+    render(<DataLakePage />)
+    await screen.findByText('Revenue vs Expense per Bulan')
+    expect(screen.queryByText('Backfill Bronze')).toBeNull()
+    expect(screen.queryByText('Putar Ulang Dead-Letter')).toBeNull()
+    canCreate = true
   })
 
   it('meminta Gold inventory dan menggambar chart stok', async () => {

@@ -434,6 +434,7 @@ var Rules = []Rule{
 	{"GET", "/api/dw/lake/reconcile", need("/dw/sync-status", View)},
 	// Memutar ulang event dari dead-letter topic menulis ulang fact di gudang
 	// data, jadi Create seperti sync dan backfill.
+	{"GET", "/api/dw/streaming/topics", need("/dw/sync-status", View)},
 	{"POST", "/api/dw/streaming/replay", need("/dw/sync-status", Create)},
 	{"GET", "/api/dw/lake/gold/*", viewAny("/ai-bi/dashboards", "/bi/executive", "/bi/finance", "/bi/sales")},
 	// Gold SDM mengikuti pembatasan deret analytics yang setara (payroll dan

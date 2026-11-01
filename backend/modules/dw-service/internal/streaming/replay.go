@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -18,6 +19,17 @@ const replayGroupID = "dw-service-dlq-replay"
 // replayIdle: berapa lama menunggu pesan berikutnya sebelum DLQ dianggap habis.
 // Cukup panjang untuk JoinGroup pertama kali.
 var replayIdle = 8 * time.Second
+
+// KnownTopics mengembalikan semua topic yang punya handler, terurut, supaya UI
+// replay tidak menebak nama topic.
+func KnownTopics() []string {
+	out := make([]string, 0, len(topicHandlers))
+	for t := range topicHandlers {
+		out = append(out, t)
+	}
+	sort.Strings(out)
+	return out
+}
 
 // KnownTopic melaporkan apakah topic punya handler streaming.
 func KnownTopic(topic string) bool {

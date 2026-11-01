@@ -126,11 +126,19 @@ function GoldChart({ dataset, state }) {
 function DataLakePage() {
   const { companyId } = useCompany()
   const { can } = usePagePermission()
+  const canCreate = can('create')
   const [gold, setGold] = useState({})
   const [reconcile, setReconcile] = useState(null)
   const [reconcileError, setReconcileError] = useState('')
   const [building, setBuilding] = useState(false)
   const [buildResult, setBuildResult] = useState(null)
+  const [backfilling, setBackfilling] = useState(false)
+  const [backfillResult, setBackfillResult] = useState(null)
+  const [topics, setTopics] = useState([])
+  const [topic, setTopic] = useState('')
+  const [limit, setLimit] = useState(100)
+  const [replaying, setReplaying] = useState(false)
+  const [replayResult, setReplayResult] = useState(null)
 
   const loadGold = useCallback(() => {
     if (!companyId) return
@@ -167,6 +175,48 @@ function DataLakePage() {
     loadReconcile()
   }, [loadGold, loadReconcile])
 
+  useEffect(() => {
+    if (!canCreate) return
+    apiClient
+      .get('/api/dw/streaming/topics')
+      .then(({ data }) => {
+        setTopics(data)
+        setTopic((t) => t || data[0] || '')
+      })
+      .catch(() => setTopics([]))
+  }, [canCreate])
+
+  // 207 (sebagian fact gagal) dianggap berhasil oleh axios; hasil per fact tetap
+  // ditampilkan supaya fact yang gagal terlihat.
+  async function handleBackfill() {
+    if (!window.confirm('Backfill menulis ulang SELURUH tabel sumber ke Bronze. Lanjutkan?')) return
+    setBackfilling(true)
+    setBackfillResult(null)
+    try {
+      const { data } = await apiClient.post('/api/dw/lake/backfill')
+      setBackfillResult({ facts: data })
+    } catch (err) {
+      setBackfillResult({ error: err.response?.data?.error ?? 'Gagal menjalankan backfill' })
+    } finally {
+      setBackfilling(false)
+      loadReconcile()
+    }
+  }
+
+  async function handleReplay(e) {
+    e.preventDefault()
+    setReplaying(true)
+    setReplayResult(null)
+    try {
+      const { data } = await apiClient.post('/api/dw/streaming/replay', null, { params: { topic, limit } })
+      setReplayResult({ replayed: data.replayed })
+    } catch (err) {
+      setReplayResult({ error: err.response?.data?.error ?? 'Gagal memutar ulang event', replayed: err.response?.data?.replayed })
+    } finally {
+      setReplaying(false)
+    }
+  }
+
   async function handleBuild() {
     setBuilding(true)
     setBuildResult(null)
@@ -192,10 +242,16 @@ function DataLakePage() {
           </div>
         </div>
         {can('create') && (
-          <button type="button" className="btn btn-primary btn-sm" disabled={building} onClick={handleBuild}>
-            <i className="bi bi-hammer me-1" />
-            {building ? 'Membangun...' : 'Build Silver + Gold'}
-          </button>
+          <div className="d-flex gap-2">
+            <button type="button" className="btn btn-outline-secondary btn-sm" disabled={backfilling} onClick={handleBackfill}>
+              <i className="bi bi-arrow-repeat me-1" />
+              {backfilling ? 'Backfill...' : 'Backfill Bronze'}
+            </button>
+            <button type="button" className="btn btn-primary btn-sm" disabled={building} onClick={handleBuild}>
+              <i className="bi bi-hammer me-1" />
+              {building ? 'Membangun...' : 'Build Silver + Gold'}
+            </button>
+          </div>
         )}
       </div>
 
@@ -211,6 +267,24 @@ function DataLakePage() {
           </div>
         ))}
 
+      {backfillResult &&
+        (backfillResult.error ? (
+          <div className="alert alert-danger py-2 small mb-0">{backfillResult.error}</div>
+        ) : backfillResult.facts.every((f) => !f.error) ? (
+          <div className="alert alert-success py-2 small mb-0">
+            Backfill selesai: {number(backfillResult.facts.reduce((n, f) => n + f.rows_written, 0))} baris ditulis ke Bronze. Jalankan build untuk memperbarui Silver dan Gold.
+          </div>
+        ) : (
+          <div className="alert alert-warning py-2 small mb-0">
+            Backfill selesai sebagian:
+            {backfillResult.facts.filter((f) => f.error).map((f) => (
+              <div key={f.fact}>
+                <code>{f.fact}</code>: {f.error}
+              </div>
+            ))}
+          </div>
+        ))}
+
       {Object.values(gold).some((s) => s.error === 'unavailable') && (
         <div className="alert alert-danger py-2 small mb-0">{ERROR_TEXT.unavailable}</div>
       )}
@@ -218,6 +292,41 @@ function DataLakePage() {
       {DATASETS.map((d) => (
         <GoldChart key={d.path} dataset={d} state={gold[d.path]} />
       ))}
+
+      {can('create') && (
+        <form className="card p-3" onSubmit={handleReplay}>
+          <div className="fw-semibold">Putar Ulang Dead-Letter</div>
+          <div className="text-secondary small mb-2">
+            Memindahkan event dari antrean gagal (<code>&lt;topic&gt;.dlq</code>) kembali ke topic aslinya. Jalankan setelah penyebab kegagalan diperbaiki.
+          </div>
+          <div className="d-flex flex-wrap gap-2 align-items-end">
+            <div>
+              <label className="form-label small mb-1" htmlFor="replay-topic">Topic</label>
+              <select id="replay-topic" className="form-select form-select-sm" value={topic} onChange={(e) => setTopic(e.target.value)}>
+                {topics.map((t) => (
+                  <option key={t} value={t}>{t}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="form-label small mb-1" htmlFor="replay-limit">Jumlah maks.</label>
+              <input id="replay-limit" type="number" min="1" max="10000" className="form-control form-control-sm" value={limit} onChange={(e) => setLimit(Number(e.target.value))} />
+            </div>
+            <button type="submit" className="btn btn-outline-primary btn-sm" disabled={replaying || !topic}>
+              {replaying ? 'Memutar...' : 'Putar Ulang'}
+            </button>
+          </div>
+          {replayResult &&
+            (replayResult.error ? (
+              <div className="alert alert-danger py-2 small mt-2 mb-0">
+                {replayResult.error}
+                {replayResult.replayed > 0 && ` (${replayResult.replayed} event sempat terkirim)`}
+              </div>
+            ) : (
+              <div className="alert alert-success py-2 small mt-2 mb-0">{number(replayResult.replayed)} event dikembalikan ke topic.</div>
+            ))}
+        </form>
+      )}
 
       <div className="card p-3">
         <div className="d-flex align-items-center justify-content-between mb-1">

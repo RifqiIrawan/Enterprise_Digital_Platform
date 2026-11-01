@@ -204,6 +204,11 @@ func classifyReconcile(silverRows int, clickhouseRows uint64) (int64, string) {
 
 // streamingReplay memutar ulang event dari dead-letter topic "<topic>.dlq"
 // kembali ke topic aslinya. Jalankan setelah penyebab kegagalan diperbaiki.
+// GET /streaming/topics -> daftar topic yang boleh di-replay.
+func (h *Handler) streamingTopics(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, streaming.KnownTopics())
+}
+
 // POST /streaming/replay?topic=sales.order.fulfilled&limit=100
 func (h *Handler) streamingReplay(w http.ResponseWriter, r *http.Request) {
 	topic := r.URL.Query().Get("topic")

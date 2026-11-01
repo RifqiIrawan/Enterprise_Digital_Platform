@@ -30,6 +30,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /sync", h.sync)
 	mux.HandleFunc("GET /sync/status", h.syncStatus)
 	mux.HandleFunc("POST /lake/build", h.lakeBuild)
+	mux.HandleFunc("GET /streaming/topics", h.streamingTopics)
 	mux.HandleFunc("POST /streaming/replay", h.streamingReplay)
 	mux.HandleFunc("POST /lake/backfill", h.lakeBackfill)
 	mux.HandleFunc("GET /lake/reconcile", h.lakeReconcile)
