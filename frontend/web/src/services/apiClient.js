@@ -1,8 +1,28 @@
 import axios from 'axios'
+import { clearSession, getRefreshToken, setAccessToken } from '../utils/auth.js'
 
-const apiClient = axios.create({
-  baseURL: import.meta.env.VITE_API_BASE_URL || 'http://localhost:28079',
-})
+const baseURL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:28079'
+const apiClient = axios.create({ baseURL })
+
+// Satu refresh yang sedang berjalan dipakai bersama: beberapa request yang
+// 401 bersamaan tidak boleh memicu beberapa refresh. Memakai axios polos (bukan
+// apiClient) supaya 401 dari refresh sendiri tidak masuk interceptor ini lagi.
+let refreshing = null
+function refreshAccessToken() {
+  if (!refreshing) {
+    const refreshToken = getRefreshToken()
+    refreshing = axios
+      .post(`${baseURL}/api/auth/refresh`, { refresh_token: refreshToken })
+      .then(({ data }) => {
+        setAccessToken(data.access_token)
+        return data.access_token
+      })
+      .finally(() => {
+        refreshing = null
+      })
+  }
+  return refreshing
+}
 
 apiClient.interceptors.request.use((config) => {
   const token = localStorage.getItem('access_token')
@@ -25,17 +45,32 @@ apiClient.interceptors.request.use((config) => {
 
 apiClient.interceptors.response.use(
   (response) => response,
-  (error) => {
-    const isLoginCall = error.config?.url?.includes('/auth/login')
+  async (error) => {
+    const url = error.config?.url ?? ''
+    const isLoginCall = url.includes('/auth/login')
     // 401 dari /auth/change-password berarti "password lama salah", BUKAN sesi
     // kedaluwarsa -- mengusir user ke halaman login di situ membuat kesalahan
     // ketik terasa seperti logout mendadak tanpa penjelasan.
-    const isChangePasswordCall = error.config?.url?.includes('/auth/change-password')
-    if (error.response?.status === 401 && !isLoginCall && !isChangePasswordCall) {
-      localStorage.removeItem('access_token')
-      localStorage.removeItem('current_user')
-      window.location.href = '/login'
+    const isChangePasswordCall = url.includes('/auth/change-password')
+    const isLogoutCall = url.includes('/auth/logout')
+    if (error.response?.status !== 401 || isLoginCall || isChangePasswordCall || isLogoutCall) {
+      return Promise.reject(error)
     }
+
+    // Access token kedaluwarsa tapi refresh token masih ada: perbarui diam-diam
+    // dan ulangi request SEKALI (_retried mencegah loop kalau tetap 401).
+    if (getRefreshToken() && !error.config._retried) {
+      try {
+        const token = await refreshAccessToken()
+        error.config._retried = true
+        error.config.headers.Authorization = `Bearer ${token}`
+        return apiClient(error.config)
+      } catch {
+        // refresh token ditolak/kedaluwarsa: jatuh ke pengusiran di bawah
+      }
+    }
+    clearSession()
+    window.location.href = '/login'
     return Promise.reject(error)
   }
 )

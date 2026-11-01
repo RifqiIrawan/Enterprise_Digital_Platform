@@ -27,7 +27,7 @@ function LoginPage() {
     setSubmitting(true)
     try {
       const { data } = await apiClient.post('/api/auth/login', { email, password })
-      setSession(data.access_token, data.user)
+      setSession(data.access_token, data.user, data.refresh_token)
       // Password yang ditetapkan admin sempat diketahui orang lain, jadi user
       // diarahkan langsung ke halaman ganti password -- bukan ke halaman yang
       // tadi dia tuju.

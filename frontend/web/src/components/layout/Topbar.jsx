@@ -1,5 +1,6 @@
 import { Link, useNavigate } from 'react-router-dom'
-import { clearSession, getCurrentUser } from '../../utils/auth.js'
+import { getCurrentUser } from '../../utils/auth.js'
+import { logout } from '../../services/authService.js'
 import CompanySwitcher from './CompanySwitcher.jsx'
 
 function initials(fullName) {
@@ -15,8 +16,8 @@ function Topbar({ title, onToggleSidebar }) {
   const navigate = useNavigate()
   const user = getCurrentUser()
 
-  function handleLogout() {
-    clearSession()
+  async function handleLogout() {
+    await logout()
     navigate('/login')
   }
 
