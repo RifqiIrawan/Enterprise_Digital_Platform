@@ -28,19 +28,20 @@ import (
 const goldPrefix = "gold/"
 
 const (
-	GoldFinanceMonthly    = "finance_monthly"
-	GoldSalesMonthly      = "sales_monthly"
-	GoldInventoryMonthly  = "inventory_monthly"
-	GoldDowntimeMonthly   = "downtime_monthly"
-	GoldOEEMonthly        = "oee_monthly"
-	GoldQCMonthly         = "qc_monthly"
-	GoldProductionMonthly = "production_monthly"
-	GoldEcommerceMonthly  = "ecommerce_monthly"
-	GoldTicketingMonthly  = "ticketing_monthly"
-	GoldFleetMonthly      = "fleet_monthly"
-	GoldHRLeaveMonthly    = "hr_leave_monthly"
-	GoldPayrollPeriod     = "payroll_period"
+	GoldFinanceMonthly     = "finance_monthly"
+	GoldSalesMonthly       = "sales_monthly"
+	GoldInventoryMonthly   = "inventory_monthly"
+	GoldDowntimeMonthly    = "downtime_monthly"
+	GoldOEEMonthly         = "oee_monthly"
+	GoldQCMonthly          = "qc_monthly"
+	GoldProductionMonthly  = "production_monthly"
+	GoldEcommerceMonthly   = "ecommerce_monthly"
+	GoldTicketingMonthly   = "ticketing_monthly"
+	GoldFleetMonthly       = "fleet_monthly"
+	GoldHRLeaveMonthly     = "hr_leave_monthly"
+	GoldPayrollPeriod      = "payroll_period"
 	GoldPurchasingSupplier = "purchasing_supplier"
+	GoldCRMPipeline        = "crm_pipeline"
 )
 
 type InventoryMonthlyRow struct {
@@ -144,6 +145,10 @@ func (c *Client) BuildGold(ctx context.Context) ([]GoldStats, error) {
 	if err != nil {
 		return nil, err
 	}
+	crm, err := c.buildCRMPipeline(ctx)
+	if err != nil {
+		return nil, err
+	}
 	return []GoldStats{
 		{Dataset: GoldFinanceMonthly, Rows: fin},
 		{Dataset: GoldSalesMonthly, Rows: sales},
@@ -158,6 +163,7 @@ func (c *Client) BuildGold(ctx context.Context) ([]GoldStats, error) {
 		{Dataset: GoldHRLeaveMonthly, Rows: leave},
 		{Dataset: GoldPayrollPeriod, Rows: payroll},
 		{Dataset: GoldPurchasingSupplier, Rows: purch},
+		{Dataset: GoldCRMPipeline, Rows: crm},
 	}, nil
 }
 
@@ -1097,4 +1103,75 @@ func (c *Client) buildPurchasingSupplier(ctx context.Context) (int, error) {
 		buf.WriteByte('\n')
 	}
 	return len(keys), c.put(ctx, goldKey(GoldPurchasingSupplier), buf.Bytes())
+}
+
+// CRMPipelineRow: satu baris per (company, stage), SEMUA stage termasuk WON dan
+// LOST (sama dengan CRMPipelineSummary). weighted_amount = amount * probability
+// / 100. Urutan stage mengikuti tahap pipeline, bukan abjad.
+type CRMPipelineRow struct {
+	CompanyID        string          `json:"company_id"`
+	Stage            string          `json:"stage"`
+	OpportunityCount int             `json:"opportunity_count"`
+	TotalAmount      decimal.Decimal `json:"total_amount"`
+	WeightedAmount   decimal.Decimal `json:"weighted_amount"`
+}
+
+var crmStageOrder = map[string]int{"PROSPECTING": 0, "QUALIFICATION": 1, "PROPOSAL": 2, "NEGOTIATION": 3, "WON": 4, "LOST": 5}
+
+func (c *Client) buildCRMPipeline(ctx context.Context) (int, error) {
+	type key struct{ company, stage string }
+	agg := map[key]*CRMPipelineRow{}
+	err := c.EachSilver(ctx, "opportunities", func(l []byte) error {
+		var r struct {
+			CompanyID   string
+			Stage       string
+			Amount      float64
+			Probability int32
+		}
+		if err := json.Unmarshal(l, &r); err != nil {
+			return fmt.Errorf("gold crm: baris Silver rusak: %w", err)
+		}
+		k := key{r.CompanyID, r.Stage}
+		row := agg[k]
+		if row == nil {
+			row = &CRMPipelineRow{CompanyID: r.CompanyID, Stage: r.Stage}
+			agg[k] = row
+		}
+		amt := decimal.NewFromFloat(r.Amount)
+		row.OpportunityCount++
+		row.TotalAmount = row.TotalAmount.Add(amt)
+		row.WeightedAmount = row.WeightedAmount.Add(amt.Mul(decimal.NewFromInt32(r.Probability)).Div(decimal.NewFromInt(100)))
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
+
+	keys := make([]key, 0, len(agg))
+	for k := range agg {
+		keys = append(keys, k)
+	}
+	sort.Slice(keys, func(i, j int) bool {
+		if keys[i].company != keys[j].company {
+			return keys[i].company < keys[j].company
+		}
+		oi, iok := crmStageOrder[keys[i].stage]
+		oj, jok := crmStageOrder[keys[j].stage]
+		if iok != jok {
+			return iok
+		}
+		if oi != oj {
+			return oi < oj
+		}
+		return keys[i].stage < keys[j].stage
+	})
+	var buf bytes.Buffer
+	for _, k := range keys {
+		row := agg[k]
+		row.TotalAmount, row.WeightedAmount = row.TotalAmount.Round(2), row.WeightedAmount.Round(2)
+		b, _ := json.Marshal(row)
+		buf.Write(b)
+		buf.WriteByte('\n')
+	}
+	return len(keys), c.put(ctx, goldKey(GoldCRMPipeline), buf.Bytes())
 }

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import apiClient from '../../services/apiClient.js'
 import GroupedBarChart from '../aibi/GroupedBarChart.jsx'
 import {
+  CRM_PIPELINE_SERIES,
   ECOMMERCE_SERIES,
   FINANCE_SERIES,
   FLEET_DELIVERY_SERIES,
@@ -64,6 +65,11 @@ function topSuppliers(rows) {
     .slice(0, 10)
 }
 
+// Gold pipeline sudah berurutan menurut tahap; toSeries akan mengurutkannya abjad.
+function pipelineSeries(rows) {
+  return rows.map((r) => ({ month: r.stage, total_amount: Number(r.total_amount), weighted_amount: Number(r.weighted_amount) }))
+}
+
 const DATASETS = [
   { path: 'finance-monthly', title: 'Revenue vs Expense per Bulan', hint: 'Dataset finance_monthly', series: FINANCE_SERIES, shape: (r) => toSeries(r, ['revenue', 'expense']) },
   { path: 'sales-monthly', title: 'Nilai Penjualan per Bulan', hint: 'Dataset sales_monthly', series: SALES_SERIES, shape: (r) => toSeries(r, ['sales_value']) },
@@ -78,6 +84,7 @@ const DATASETS = [
   { path: 'hr-leave-monthly', title: 'Hari Cuti Disetujui per Bulan', hint: 'Dataset hr_leave_monthly (hanya cuti APPROVED, menurut tanggal mulai)', series: HR_LEAVE_SERIES, format: (v) => `${number(v)} hari`, shape: (r) => toSeries(r, ['annual_days', 'sick_days', 'unpaid_days', 'other_days']) },
   { path: 'payroll-period', title: 'Payroll per Periode', hint: 'Dataset payroll_period (hanya run POSTED)', series: PAYROLL_SERIES, shape: (r) => toSeries(r, ['total_net', 'total_deduction']) },
   { path: 'purchasing-supplier', title: 'Belanja per Supplier', hint: 'Dataset purchasing_supplier (hanya PO diterima/ditagih, 10 terbesar)', series: PURCHASING_SERIES, shape: topSuppliers },
+  { path: 'crm-pipeline', title: 'Pipeline CRM per Stage', hint: 'Dataset crm_pipeline (semua stage termasuk WON/LOST; terbobot = nilai x peluang)', series: CRM_PIPELINE_SERIES, shape: pipelineSeries },
 ]
 
 const ERROR_TEXT = {

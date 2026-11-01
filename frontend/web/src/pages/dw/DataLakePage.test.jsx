@@ -79,6 +79,10 @@ function mockApi({ gold = {}, rec = reconcile } = {}) {
       return Promise.resolve({
         data: gold.purchasing ?? [{ company_id: 'company-1', supplier_code: 'SUP-A', supplier_name: 'Supplier A', order_count: 2, line_count: 3, total_spend: '1750' }],
       })
+    if (url.includes('crm-pipeline'))
+      return Promise.resolve({
+        data: gold.crm ?? [{ company_id: 'company-1', stage: 'PROSPECTING', opportunity_count: 2, total_amount: '300', weighted_amount: '30' }],
+      })
     if (url.includes('reconcile')) return Promise.resolve({ data: rec })
     return Promise.resolve({ data: [] })
   })
@@ -217,6 +221,16 @@ describe('DataLakePage', () => {
     expect(await screen.findByText('Belanja per Supplier')).toBeTruthy()
     await waitFor(() =>
       expect(apiClient.get).toHaveBeenCalledWith('/api/dw/lake/gold/purchasing-supplier', { params: { company_id: 'company-1' } })
+    )
+    expect(screen.queryAllByText(/Dataset Gold kosong/).length).toBe(0)
+  })
+
+  it('meminta Gold pipeline CRM dan menggambar chartnya', async () => {
+    mockApi()
+    render(<DataLakePage />)
+    expect(await screen.findByText('Pipeline CRM per Stage')).toBeTruthy()
+    await waitFor(() =>
+      expect(apiClient.get).toHaveBeenCalledWith('/api/dw/lake/gold/crm-pipeline', { params: { company_id: 'company-1' } })
     )
     expect(screen.queryAllByText(/Dataset Gold kosong/).length).toBe(0)
   })

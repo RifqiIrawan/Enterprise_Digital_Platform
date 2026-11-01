@@ -945,3 +945,68 @@ func TestGold_PurchasingSupplierAgreesWithClickHouse(t *testing.T) {
 		t.Errorf("SUP-A = %d order / %d baris / %s, want 2 / 3 / 1750", a.OrderCount, a.LineCount, a.TotalSpend)
 	}
 }
+
+// TestGold_CRMPipelineAgreesWithClickHouse: semua stage (termasuk WON/LOST),
+// weighted amount, dan deal yang pindah stage sesudah ditulis pertama kali.
+func TestGold_CRMPipelineAgreesWithClickHouse(t *testing.T) {
+	ctx := context.Background()
+	lake := testLake(t)
+	companyID := uuid.New()
+	v1, v2 := time.Now().Add(-time.Hour), time.Now()
+	now := time.Now()
+	opp := func(cid uuid.UUID, id uuid.UUID, stage string, amount float64, prob int32) ch.CRMOpportunityRow {
+		return ch.CRMOpportunityRow{
+			OpportunityID: id, CompanyID: cid, OpportunityNumber: "OPP-" + id.String()[:4],
+			AccountID: uuid.New(), AccountName: "Acc", OpportunityName: "Deal",
+			Stage: stage, Amount: amount, Probability: prob, CreatedAt: now, UpdatedAt: now,
+		}
+	}
+	moving := uuid.New()
+	early := opp(companyID, moving, "PROPOSAL", 1000, 50)
+	won := early
+	won.Stage, won.Probability = "WON", 100 // menang sesudah versi 1
+	batches := []struct {
+		rows []ch.CRMOpportunityRow
+		at   time.Time
+	}{
+		{[]ch.CRMOpportunityRow{early}, v1},
+		{[]ch.CRMOpportunityRow{
+			won,
+			opp(companyID, uuid.New(), "PROSPECTING", 100, 10),
+			opp(companyID, uuid.New(), "PROSPECTING", 200, 10),
+			opp(companyID, uuid.New(), "LOST", 400, 0),
+			opp(uuid.New(), uuid.New(), "WON", 999, 100),
+		}, v2},
+	}
+	for _, b := range batches {
+		if err := chClient.InsertCRMOpportunities(ctx, b.rows, b.at); err != nil {
+			t.Fatal(err)
+		}
+		if err := lake.WriteJSONLines(ctx, crmSourceTable, b.rows, b.at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, e := range lake.BuildAll(ctx, nil, true).Errors {
+		t.Errorf("BuildAll: %s", e)
+	}
+
+	want, err := chClient.CRMPipelineSummary(ctx, companyID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := readGold[datalake.CRMPipelineRow](t, lake, datalake.GoldCRMPipeline, companyID)
+	if len(want) != 3 || len(got) != 3 {
+		t.Fatalf("stages: clickhouse=%d gold=%d, want 3 each", len(want), len(got))
+	}
+	for i := range want {
+		g, w := got[i], want[i]
+		if g.Stage != w.Stage || uint64(g.OpportunityCount) != w.OpportunityCount ||
+			!g.TotalAmount.Equal(w.TotalAmount) || !g.WeightedAmount.Equal(w.WeightedAmount) {
+			t.Errorf("%s: gold %+v != clickhouse %+v", w.Stage, g, w)
+		}
+	}
+	// PROSPECTING: 2 deal, 300, weighted 30; deal yang menang tidak tersisa di PROPOSAL.
+	if got[0].Stage != "PROSPECTING" || got[0].OpportunityCount != 2 || !got[0].WeightedAmount.Equal(decimal.NewFromInt(30)) {
+		t.Errorf("PROSPECTING = %+v, want 2 deal / weighted 30", got[0])
+	}
+}
