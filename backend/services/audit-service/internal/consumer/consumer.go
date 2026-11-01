@@ -63,6 +63,7 @@ var Topics = []string{
 	"purchasing.requisition.rejected",
 	"purchasing.requisition.converted",
 	"purchasing.order.created",
+	"purchasing.order.updated",
 	"purchasing.order.confirmed",
 	"purchasing.order.received",
 	"purchasing.order.invoiced",

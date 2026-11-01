@@ -31,6 +31,7 @@ function PurchaseOrdersPage() {
   const [error, setError] = useState('')
 
   const [creating, setCreating] = useState(false)
+  const [editingId, setEditingId] = useState(null)
   const [form, setForm] = useState(emptyForm)
   const [formError, setFormError] = useState('')
   const [saving, setSaving] = useState(false)
@@ -82,14 +83,41 @@ function PurchaseOrdersPage() {
 
   const subtotal = form.lines.reduce((sum, l) => sum + (Number(l.quantity) || 0) * (Number(l.unit_price) || 0), 0)
 
+  function closeForm() {
+    setCreating(false)
+    setEditingId(null)
+    setForm(emptyForm)
+    setFormError('')
+  }
+
+  // Hanya DRAFT yang bisa diedit; baris diambil dari detail karena daftar
+  // purchase order tidak memuat barisnya.
+  async function startEdit(o) {
+    setError('')
+    try {
+      const { data } = await apiClient.get(`/api/purchasing/purchase-orders/${o.id}`)
+      setForm({
+        supplier_id: data.supplier_id,
+        order_date: String(data.order_date).slice(0, 10),
+        lines: data.lines.map((l) => ({
+          product_name: l.product_name,
+          description: l.description ?? '',
+          quantity: l.quantity,
+          unit_price: l.unit_price,
+        })),
+      })
+      setEditingId(o.id)
+    } catch {
+      setError('Gagal memuat detail purchase order.')
+    }
+  }
+
   async function handleSubmit(e) {
     e.preventDefault()
     setSaving(true)
     setFormError('')
     try {
-      await apiClient.post('/api/purchasing/purchase-orders', {
-        company_id: companyId,
-        branch_id: branchId || null,
+      const payload = {
         supplier_id: form.supplier_id,
         order_date: form.order_date,
         lines: form.lines
@@ -100,12 +128,16 @@ function PurchaseOrdersPage() {
             quantity: Number(l.quantity) || 0,
             unit_price: Number(l.unit_price) || 0,
           })),
-      })
-      setCreating(false)
-      setForm(emptyForm)
+      }
+      if (editingId) {
+        await apiClient.put(`/api/purchasing/purchase-orders/${editingId}`, payload)
+      } else {
+        await apiClient.post('/api/purchasing/purchase-orders', { company_id: companyId, branch_id: branchId || null, ...payload })
+      }
+      closeForm()
       loadOrders(companyId, branchId)
     } catch (err) {
-      setFormError(err.response?.data?.error ?? 'Gagal membuat purchase order')
+      setFormError(err.response?.data?.error ?? (editingId ? 'Gagal menyimpan perubahan' : 'Gagal membuat purchase order'))
     } finally {
       setSaving(false)
     }
@@ -195,6 +227,11 @@ function PurchaseOrdersPage() {
       render: (o) => (
         <div className="d-flex gap-1 justify-content-end">
           {can('update') && o.status === 'DRAFT' && (
+            <button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => startEdit(o)}>
+              Edit
+            </button>
+          )}
+          {can('update') && o.status === 'DRAFT' && (
             <button type="button" className="btn btn-sm btn-outline-info" disabled={actingId === o.id} onClick={() => handleAction(o.id, 'confirm')}>
               Confirm
             </button>
@@ -241,17 +278,17 @@ function PurchaseOrdersPage() {
         />
       </div>
 
-      {creating && (
+      {(creating || editingId) && (
         <Modal
-          title="Buat Purchase Order"
-          onClose={() => setCreating(false)}
+          title={editingId ? 'Edit Purchase Order' : 'Buat Purchase Order'}
+          onClose={closeForm}
           footer={
             <>
-              <button type="button" className="btn btn-outline-secondary" onClick={() => setCreating(false)}>
+              <button type="button" className="btn btn-outline-secondary" onClick={closeForm}>
                 Batal
               </button>
               <button type="submit" form="po-form" className="btn btn-primary" disabled={saving}>
-                {saving ? 'Menyimpan...' : 'Simpan sebagai Draft'}
+                {saving ? 'Menyimpan...' : editingId ? 'Simpan Perubahan' : 'Simpan sebagai Draft'}
               </button>
             </>
           }

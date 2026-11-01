@@ -44,6 +44,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /purchase-orders", h.listPurchaseOrders)
 	mux.HandleFunc("POST /purchase-orders", h.createPurchaseOrder)
 	mux.HandleFunc("GET /purchase-orders/{id}", h.getPurchaseOrder)
+	mux.HandleFunc("PUT /purchase-orders/{id}", h.updatePurchaseOrder)
 	mux.HandleFunc("POST /purchase-orders/{id}/confirm", h.confirmPurchaseOrder)
 	mux.HandleFunc("POST /purchase-orders/{id}/receive", h.receivePurchaseOrder)
 	mux.HandleFunc("POST /purchase-orders/{id}/invoice", h.invoicePurchaseOrder)

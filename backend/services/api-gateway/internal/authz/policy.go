@@ -297,6 +297,7 @@ var Rules = []Rule{
 	{"GET", "/api/purchasing/purchase-orders", viewAny("/purchasing/orders", "/qc/inspections")},
 	{"GET", "/api/purchasing/purchase-orders/*", need("/purchasing/orders", View)},
 	{"POST", "/api/purchasing/purchase-orders", need("/purchasing/orders", Create)},
+	{"PUT", "/api/purchasing/purchase-orders/*", need("/purchasing/orders", Update)},
 	{"POST", "/api/purchasing/purchase-orders/*/confirm", need("/purchasing/orders", Update)},
 	{"POST", "/api/purchasing/purchase-orders/*/receive", need("/purchasing/orders", Approve)},
 	{"POST", "/api/purchasing/purchase-orders/*/invoice", need("/purchasing/orders", Approve)},
