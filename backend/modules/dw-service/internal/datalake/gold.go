@@ -42,6 +42,7 @@ const (
 	GoldPayrollPeriod      = "payroll_period"
 	GoldPurchasingSupplier = "purchasing_supplier"
 	GoldCRMPipeline        = "crm_pipeline"
+	GoldProjectCost        = "project_cost"
 )
 
 type InventoryMonthlyRow struct {
@@ -149,6 +150,10 @@ func (c *Client) BuildGold(ctx context.Context) ([]GoldStats, error) {
 	if err != nil {
 		return nil, err
 	}
+	projCost, err := c.buildProjectCost(ctx)
+	if err != nil {
+		return nil, err
+	}
 	return []GoldStats{
 		{Dataset: GoldFinanceMonthly, Rows: fin},
 		{Dataset: GoldSalesMonthly, Rows: sales},
@@ -164,6 +169,7 @@ func (c *Client) BuildGold(ctx context.Context) ([]GoldStats, error) {
 		{Dataset: GoldPayrollPeriod, Rows: payroll},
 		{Dataset: GoldPurchasingSupplier, Rows: purch},
 		{Dataset: GoldCRMPipeline, Rows: crm},
+		{Dataset: GoldProjectCost, Rows: projCost},
 	}, nil
 }
 
@@ -1174,4 +1180,72 @@ func (c *Client) buildCRMPipeline(ctx context.Context) (int, error) {
 		buf.WriteByte('\n')
 	}
 	return len(keys), c.put(ctx, goldKey(GoldCRMPipeline), buf.Bytes())
+}
+
+// ProjectCostRow: biaya tenaga kerja per proyek, hanya timesheet POSTED -- satu-
+// satunya status yang biayanya sudah masuk jurnal finance-service, jadi bisa
+// direkonsiliasi dengan GL. DRAFT/APPROVED belum diakui, REJECTED tidak dihitung.
+type ProjectCostRow struct {
+	CompanyID      string          `json:"company_id"`
+	ProjectCode    string          `json:"project_code"`
+	ProjectName    string          `json:"project_name"`
+	ProjectStatus  string          `json:"project_status"`
+	TimesheetCount int             `json:"timesheet_count"`
+	PostedHours    decimal.Decimal `json:"posted_hours"`
+	PostedAmount   decimal.Decimal `json:"posted_amount"`
+}
+
+func (c *Client) buildProjectCost(ctx context.Context) (int, error) {
+	type key struct{ company, project string }
+	agg := map[key]*ProjectCostRow{}
+	err := c.EachSilver(ctx, "timesheets", func(l []byte) error {
+		var r struct {
+			CompanyID     string
+			ProjectCode   string
+			ProjectName   string
+			ProjectStatus string
+			Status        string
+			Hours         float64
+			Amount        float64
+		}
+		if err := json.Unmarshal(l, &r); err != nil {
+			return fmt.Errorf("gold project: baris Silver rusak: %w", err)
+		}
+		if r.Status != "POSTED" {
+			return nil
+		}
+		k := key{r.CompanyID, r.ProjectCode}
+		row := agg[k]
+		if row == nil {
+			row = &ProjectCostRow{CompanyID: r.CompanyID, ProjectCode: r.ProjectCode, ProjectName: r.ProjectName, ProjectStatus: r.ProjectStatus}
+			agg[k] = row
+		}
+		row.TimesheetCount++
+		row.PostedHours = row.PostedHours.Add(decimal.NewFromFloat(r.Hours))
+		row.PostedAmount = row.PostedAmount.Add(decimal.NewFromFloat(r.Amount))
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
+
+	keys := make([]key, 0, len(agg))
+	for k := range agg {
+		keys = append(keys, k)
+	}
+	sort.Slice(keys, func(i, j int) bool {
+		if keys[i].company != keys[j].company {
+			return keys[i].company < keys[j].company
+		}
+		return keys[i].project < keys[j].project
+	})
+	var buf bytes.Buffer
+	for _, k := range keys {
+		row := agg[k]
+		row.PostedHours, row.PostedAmount = row.PostedHours.Round(2), row.PostedAmount.Round(2)
+		b, _ := json.Marshal(row)
+		buf.Write(b)
+		buf.WriteByte('\n')
+	}
+	return len(keys), c.put(ctx, goldKey(GoldProjectCost), buf.Bytes())
 }

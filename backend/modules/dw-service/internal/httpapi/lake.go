@@ -66,6 +66,7 @@ var goldDatasets = map[string]string{
 	"fleet-monthly":       datalake.GoldFleetMonthly,
 	"hr-leave-monthly":    datalake.GoldHRLeaveMonthly,
 	"payroll-period":      datalake.GoldPayrollPeriod,
+	"project-cost":        datalake.GoldProjectCost,
 	"crm-pipeline":        datalake.GoldCRMPipeline,
 	"purchasing-supplier": datalake.GoldPurchasingSupplier,
 }

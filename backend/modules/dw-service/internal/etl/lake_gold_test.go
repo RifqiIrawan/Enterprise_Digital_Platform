@@ -1010,3 +1010,71 @@ func TestGold_CRMPipelineAgreesWithClickHouse(t *testing.T) {
 		t.Errorf("PROSPECTING = %+v, want 2 deal / weighted 30", got[0])
 	}
 }
+
+// TestGold_ProjectCostAgreesWithClickHouse: hanya timesheet POSTED, dan
+// timesheet yang berubah status sesudah ditulis pertama kali.
+func TestGold_ProjectCostAgreesWithClickHouse(t *testing.T) {
+	ctx := context.Background()
+	lake := testLake(t)
+	companyID := uuid.New()
+	v1, v2 := time.Now().Add(-time.Hour), time.Now()
+	now := time.Now()
+	ts := func(cid uuid.UUID, code, status string, hours, amount float64) ch.ProjectTimesheetRow {
+		return ch.ProjectTimesheetRow{
+			TimesheetID: uuid.New(), CompanyID: cid, ProjectID: uuid.New(), ProjectCode: code,
+			ProjectName: "Proyek " + code, ProjectStatus: "ACTIVE", EmployeeID: uuid.New(), EmployeeName: "Budi",
+			WorkDate: now, Hours: hours, HourlyRate: amount / hours, Amount: amount, Status: status,
+			CreatedAt: now, UpdatedAt: now,
+		}
+	}
+	approved := ts(companyID, "PRJ-B", "APPROVED", 4, 400)
+	posted := approved
+	posted.Status = "POSTED" // diposting ke GL sesudah versi 1
+	batches := []struct {
+		rows []ch.ProjectTimesheetRow
+		at   time.Time
+	}{
+		{[]ch.ProjectTimesheetRow{approved}, v1},
+		{[]ch.ProjectTimesheetRow{
+			posted,
+			ts(companyID, "PRJ-A", "POSTED", 8, 800),
+			ts(companyID, "PRJ-A", "POSTED", 2, 200),
+			ts(companyID, "PRJ-A", "DRAFT", 5, 5000),
+			ts(companyID, "PRJ-A", "REJECTED", 1, 9999),
+			ts(uuid.New(), "PRJ-A", "POSTED", 1, 777),
+		}, v2},
+	}
+	for _, b := range batches {
+		if err := chClient.InsertProjectTimesheets(ctx, b.rows, b.at); err != nil {
+			t.Fatal(err)
+		}
+		if err := lake.WriteJSONLines(ctx, projectSourceTable, b.rows, b.at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, e := range lake.BuildAll(ctx, nil, true).Errors {
+		t.Errorf("BuildAll: %s", e)
+	}
+
+	want, err := chClient.ProjectCostSummary(ctx, companyID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := readGold[datalake.ProjectCostRow](t, lake, datalake.GoldProjectCost, companyID)
+	if len(want) != 2 || len(got) != 2 {
+		t.Fatalf("projects: clickhouse=%d gold=%d, want 2 each", len(want), len(got))
+	}
+	byCode := map[string]datalake.ProjectCostRow{}
+	for _, g := range got {
+		byCode[g.ProjectCode] = g
+	}
+	for _, w := range want {
+		g, ok := byCode[w.ProjectCode]
+		if !ok || uint64(g.TimesheetCount) != w.TimesheetCount || !g.PostedHours.Equal(w.PostedHours) || !g.PostedAmount.Equal(w.PostedAmount) {
+			t.Errorf("%s: gold %+v != clickhouse %+v", w.ProjectCode, g, w)
+		}
+	}
+	if a := byCode["PRJ-A"]; a.TimesheetCount != 2 || !a.PostedAmount.Equal(decimal.NewFromInt(1000)) {
+		t.Errorf("PRJ-A = %d timesheet / %s, want 2 / 1000", a.TimesheetCount, a.PostedAmount)
+	}
+}

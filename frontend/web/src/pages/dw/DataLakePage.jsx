@@ -11,6 +11,7 @@ import {
   PRODUCTION_DOWNTIME_SERIES,
   PRODUCTION_OEE_SERIES,
   PRODUCTION_SERIES,
+  PROJECT_COST_SERIES,
   PURCHASING_SERIES,
   QC_SERIES,
   SALES_SERIES,
@@ -70,6 +71,14 @@ function pipelineSeries(rows) {
   return rows.map((r) => ({ month: r.stage, total_amount: Number(r.total_amount), weighted_amount: Number(r.weighted_amount) }))
 }
 
+// Gold biaya proyek berkunci proyek: 10 terbesar menurut biaya diposting.
+function topProjects(rows) {
+  return rows
+    .map((r) => ({ month: r.project_name || r.project_code, posted_amount: Number(r.posted_amount) }))
+    .sort((a, b) => b.posted_amount - a.posted_amount)
+    .slice(0, 10)
+}
+
 const DATASETS = [
   { path: 'finance-monthly', title: 'Revenue vs Expense per Bulan', hint: 'Dataset finance_monthly', series: FINANCE_SERIES, shape: (r) => toSeries(r, ['revenue', 'expense']) },
   { path: 'sales-monthly', title: 'Nilai Penjualan per Bulan', hint: 'Dataset sales_monthly', series: SALES_SERIES, shape: (r) => toSeries(r, ['sales_value']) },
@@ -85,6 +94,7 @@ const DATASETS = [
   { path: 'payroll-period', title: 'Payroll per Periode', hint: 'Dataset payroll_period (hanya run POSTED)', series: PAYROLL_SERIES, shape: (r) => toSeries(r, ['total_net', 'total_deduction']) },
   { path: 'purchasing-supplier', title: 'Belanja per Supplier', hint: 'Dataset purchasing_supplier (hanya PO diterima/ditagih, 10 terbesar)', series: PURCHASING_SERIES, shape: topSuppliers },
   { path: 'crm-pipeline', title: 'Pipeline CRM per Stage', hint: 'Dataset crm_pipeline (semua stage termasuk WON/LOST; terbobot = nilai x peluang)', series: CRM_PIPELINE_SERIES, shape: pipelineSeries },
+  { path: 'project-cost', title: 'Biaya Proyek', hint: 'Dataset project_cost (hanya timesheet POSTED ke GL, 10 terbesar)', series: PROJECT_COST_SERIES, shape: topProjects },
 ]
 
 const ERROR_TEXT = {
