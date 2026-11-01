@@ -2,6 +2,7 @@ package httpapi_test
 
 import (
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -90,6 +91,34 @@ func TestUpdateVehicle_RejectsManualInUse(t *testing.T) {
 	requireStatus(t, putJSON(t, srv.URL+"/vehicles/"+v.ID, map[string]any{
 		"company_id": companyID, "plate_number": "B 9 Z", "name": "Hiace", "vehicle_type": "VAN", "status": "MAINTENANCE",
 	}), http.StatusOK)
+}
+
+// Kendaraan yang dihentikan harus bisa ditandai tanpa dihapus, dan sejak itu
+// tidak bisa dijadwalkan ke surat jalan baru. Bisa diaktifkan lagi.
+func TestVehicleInactive_BlocksSchedulingButCanBeReactivated(t *testing.T) {
+	srv := newServer(t)
+	companyID := newCompanyID(t)
+	v := mustSeedVehicle(t, srv, companyID)
+	d := mustSeedDriver(t, srv, companyID)
+	setStatus := func(status string) {
+		requireStatus(t, putJSON(t, srv.URL+"/vehicles/"+v.ID, map[string]any{
+			"company_id": companyID, "plate_number": "B 1 A", "name": "Hiace", "vehicle_type": "VAN", "status": status,
+		}), http.StatusOK)
+	}
+	order := map[string]any{
+		"company_id": companyID, "vehicle_id": v.ID, "driver_id": d.ID,
+		"recipient_name": "Siti", "destination_address": "Jl. A",
+	}
+
+	setStatus("INACTIVE")
+	resp := postJSON(t, srv.URL+"/delivery-orders", order)
+	requireStatus(t, resp, http.StatusConflict)
+	if msg := resp.errorMessage(); !strings.Contains(msg, "INACTIVE") {
+		t.Errorf("pesan = %q, want menyebut INACTIVE", msg)
+	}
+
+	setStatus("AVAILABLE")
+	requireStatus(t, postJSON(t, srv.URL+"/delivery-orders", order), http.StatusCreated)
 }
 
 func TestUpdateVehicle_NotFoundInOtherCompany(t *testing.T) {

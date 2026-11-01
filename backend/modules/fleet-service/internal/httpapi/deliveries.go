@@ -100,6 +100,9 @@ func (h *Handler) assertAssignable(ctx context.Context, companyID, vehicleID, dr
 	if vehicleStatus == "MAINTENANCE" {
 		return http.StatusConflict, "Kendaraan sedang MAINTENANCE, tidak bisa dijadwalkan"
 	}
+	if vehicleStatus == "INACTIVE" {
+		return http.StatusConflict, "Kendaraan berstatus INACTIVE, tidak bisa dijadwalkan"
+	}
 
 	var driverStatus string
 	err = h.pool.QueryRow(ctx, `SELECT status FROM drivers WHERE id = $1 AND company_id = $2`, driverID, companyID).Scan(&driverStatus)

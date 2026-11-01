@@ -13,11 +13,12 @@ const STATUS_BADGE = {
   AVAILABLE: 'text-bg-success',
   IN_USE: 'text-bg-warning',
   MAINTENANCE: 'text-bg-secondary',
+  INACTIVE: 'text-bg-dark',
 }
 
 // IN_USE sengaja TIDAK ada di dropdown: status itu digerakkan otomatis oleh
 // surat jalan (dispatch/deliver), backend menolak kalau dikirim manual.
-const EDITABLE_STATUSES = ['AVAILABLE', 'MAINTENANCE']
+const EDITABLE_STATUSES = ['AVAILABLE', 'MAINTENANCE', 'INACTIVE']
 
 function VehiclesPage() {
   const { companyId, branchId } = useCompany()

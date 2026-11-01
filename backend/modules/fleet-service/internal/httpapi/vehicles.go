@@ -18,9 +18,10 @@ var validVehicleTypes = map[string]bool{"MOTORCYCLE": true, "VAN": true, "TRUCK"
 // validVehicleStatuses SENGAJA tidak memuat IN_USE: status itu hanya boleh
 // dipasang oleh lifecycle delivery order (dispatch), bukan diketik manual
 // lewat PUT -- kalau boleh, kendaraan bisa ditandai bebas padahal sedang
-// dalam perjalanan, dan sebaliknya. MAINTENANCE tetap manual karena itu
-// keputusan operasional di luar sistem ini.
-var validVehicleStatuses = map[string]bool{"AVAILABLE": true, "MAINTENANCE": true}
+// dalam perjalanan, dan sebaliknya. MAINTENANCE dan INACTIVE tetap manual
+// karena itu keputusan operasional di luar sistem ini (INACTIVE = dijual atau
+// dihentikan; riwayat surat jalannya tetap utuh).
+var validVehicleStatuses = map[string]bool{"AVAILABLE": true, "MAINTENANCE": true, "INACTIVE": true}
 
 func scanVehicle(row pgx.Row, v *model.Vehicle) error {
 	return row.Scan(&v.ID, &v.CompanyID, &v.BranchID, &v.VehicleCode, &v.PlateNumber, &v.Name, &v.VehicleType, &v.CapacityKg, &v.Status, &v.Notes, &v.CreatedAt, &v.UpdatedAt)
@@ -145,7 +146,7 @@ func (h *Handler) updateVehicle(w http.ResponseWriter, r *http.Request) {
 		req.Status = "AVAILABLE"
 	}
 	if !validVehicleStatuses[req.Status] {
-		writeError(w, http.StatusBadRequest, "status hanya bisa diubah manual ke AVAILABLE atau MAINTENANCE (IN_USE digerakkan otomatis oleh surat jalan)")
+		writeError(w, http.StatusBadRequest, "status hanya bisa diubah manual ke AVAILABLE, MAINTENANCE, atau INACTIVE (IN_USE digerakkan otomatis oleh surat jalan)")
 		return
 	}
 
