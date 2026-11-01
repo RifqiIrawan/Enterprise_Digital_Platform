@@ -1,4 +1,6 @@
 import { useMemo, useState } from 'react'
+import { usePagePermission } from '../../store/PermissionContext.jsx'
+import { csvFileName, downloadCsv, toCsv } from '../../utils/csv.js'
 
 function buildPageList(totalPages, currentPage) {
   const pages = Array.from({ length: totalPages }, (_, i) => i + 1).filter(
@@ -26,6 +28,19 @@ export function TruncatedText({ value, maxWidth = 240, className = '' }) {
   )
 }
 
+// Hak export untuk halaman yang sedang dibuka. Tabel yang dirender di luar
+// PermissionProvider/Router (mis. di tes komponen) tidak punya konteks hak;
+// jawabannya BOLEH, sama dengan aturan PermissionContext saat hak belum
+// termuat. Exception dari hook-nya deterministik per render, jadi urutan hook
+// tetap stabil.
+function useCanExport() {
+  try {
+    return usePagePermission().can('export')
+  } catch {
+    return true
+  }
+}
+
 // DataTable: tabel generik dengan search, sort per kolom, dan pagination --
 // dipakai di seluruh halaman list (Chart of Accounts, Journal, Invoices,
 // Role Management, User Management) supaya perilakunya konsisten.
@@ -38,6 +53,13 @@ export function TruncatedText({ value, maxWidth = 240, className = '' }) {
 // constraint di level <td>, browser tetap melebarkan kolom sesuai konten
 // penuh sebelum truncation sempat berlaku, sehingga hasilnya scroll
 // horizontal, bukan potongan "...".
+//
+// Ekspor CSV: tombol muncul untuk user yang punya hak export pada menu halaman
+// ini (can_export) dan hanya bila ada baris. Yang diekspor SEMUA baris yang
+// lolos cari + urut, bukan hanya halaman yang tampil. Nilai sel diambil dari
+// exportValue > sortValue > searchValue > row[key] (lihat utils/csv.js); kolom
+// "actions", kolom tanpa judul, dan kolom `exportable: false` dilewati.
+// Matikan per tabel dengan exportable={false}; beri nama berkas dengan exportName.
 function DataTable({
   columns,
   data,
@@ -48,10 +70,14 @@ function DataTable({
   searchPlaceholder = 'Cari...',
   pageSize = 10,
   toolbar,
+  exportable = true,
+  exportName,
 }) {
   const [search, setSearch] = useState('')
   const [sort, setSort] = useState({ key: null, dir: 'asc' })
   const [page, setPage] = useState(1)
+  const canExport = useCanExport()
+  const showExport = exportable && canExport && !loading && data.length > 0
 
   const filtered = useMemo(() => {
     if (!searchable || !search.trim()) return data
@@ -95,9 +121,14 @@ function DataTable({
     })
   }
 
+  function handleExport() {
+    const base = exportName || window.location.pathname.split('/').filter(Boolean).pop() || 'data'
+    downloadCsv(csvFileName(base), toCsv(columns, sorted))
+  }
+
   return (
     <div className="d-flex flex-column gap-2">
-      {(searchable || toolbar) && (
+      {(searchable || toolbar || showExport) && (
         <div className="d-flex align-items-center justify-content-between flex-wrap gap-2">
           {searchable ? (
             <div className="edp-search-box edp-search-box-bordered" style={{ maxWidth: 320 }}>
@@ -116,7 +147,15 @@ function DataTable({
           ) : (
             <div />
           )}
-          {toolbar}
+          <div className="d-flex align-items-center gap-2">
+            {showExport && (
+              <button type="button" className="btn btn-outline-secondary btn-sm" onClick={handleExport} title="Unduh semua baris yang tampil (setelah pencarian) sebagai CSV">
+                <i className="bi bi-download me-1" />
+                Export CSV
+              </button>
+            )}
+            {toolbar}
+          </div>
         </div>
       )}
 

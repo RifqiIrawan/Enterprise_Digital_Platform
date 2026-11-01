@@ -171,6 +171,7 @@ useEffect(() => {
 - **Sort**: ascending/descending per kolom
 - **Pagination**: configurable rows per page
 - **TruncatedText**: kolom panjang dengan hover tooltip
+- **Export CSV**: tombol muncul untuk user yang punya hak `can_export` pada menu halaman itu, dan hanya bila ada baris. Mengekspor SEMUA baris yang lolos pencarian (urutan sesuai sort), bukan hanya halaman yang tampil. Nilai sel diambil dari `exportValue` > `sortValue` > `searchValue` > `row[key]`; kolom `actions`, kolom tanpa judul, dan kolom `exportable: false` dilewati. Sel teks yang diawali `= + - @` diberi awalan apostrof agar tidak dibaca Excel sebagai rumus. Berkas diberi BOM UTF-8 + CRLF. Matikan per tabel dengan `exportable={false}`; nama berkas lewat `exportName`. Proses murni di klien (tidak ada endpoint baru), jadi data yang bisa diekspor persis data yang sudah boleh dilihat user di tabel.
 
 ---
 
