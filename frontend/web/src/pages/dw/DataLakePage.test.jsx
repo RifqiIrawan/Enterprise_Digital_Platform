@@ -87,6 +87,21 @@ function mockApi({ gold = {}, rec = reconcile } = {}) {
       return Promise.resolve({
         data: gold.project ?? [{ company_id: 'company-1', project_code: 'PRJ-A', project_name: 'Proyek A', project_status: 'ACTIVE', timesheet_count: 2, posted_hours: '10', posted_amount: '1000' }],
       })
+    if (url.includes('asset-maintenance-monthly'))
+      return Promise.resolve({
+        data: gold.asset ?? [{ company_id: 'company-1', month: '2026-08-01', scheduled_count: 4, completed_count: 3, cancelled_count: 1, overdue_count: 0, avg_delay_days: 1.7 }],
+      })
+    if (url.includes('hr-kpi-period'))
+      return Promise.resolve({
+        data: gold.kpi ?? [{ company_id: 'company-1', period: '2026-07', review_count: 4, approved_count: 3, avg_score: 77.6, sangat_baik_count: 1, baik_count: 1, cukup_count: 1, perlu_perbaikan_count: 0 }],
+      })
+    if (url.includes('iot-device'))
+      return Promise.resolve({
+        data: gold.iot ?? [
+          { company_id: 'company-1', device_code: 'DEV-A', reading_type: 'TEMPERATURE', reading_count: 3 },
+          { company_id: 'company-1', device_code: 'DEV-A', reading_type: 'HUMIDITY', reading_count: 9 },
+        ],
+      })
     if (url.includes('streaming/topics')) return Promise.resolve({ data: ['finance.journal.posted', 'sales.order.fulfilled'] })
     if (url.includes('reconcile')) return Promise.resolve({ data: rec })
     return Promise.resolve({ data: [] })
@@ -295,6 +310,44 @@ describe('DataLakePage', () => {
     expect(screen.queryByText('Backfill Bronze')).toBeNull()
     expect(screen.queryByText('Putar Ulang Dead-Letter')).toBeNull()
     canCreate = true
+  })
+
+  it('meminta Gold perawatan aset, rating KPI, dan sensor lalu menggambar chartnya', async () => {
+    mockApi()
+    render(<DataLakePage />)
+    expect(await screen.findByText('Perawatan Aset per Bulan Jadwal')).toBeTruthy()
+    expect(screen.getByText('Sebaran Rating KPI per Periode')).toBeTruthy()
+    expect(screen.getByText('Pembacaan Sensor per Device')).toBeTruthy()
+    for (const path of ['asset-maintenance-monthly', 'hr-kpi-period', 'iot-device']) {
+      await waitFor(() =>
+        expect(apiClient.get).toHaveBeenCalledWith(`/api/dw/lake/gold/${path}`, { params: { company_id: 'company-1' } })
+      )
+    }
+    expect(screen.queryAllByText(/Dataset Gold kosong/).length).toBe(0)
+  })
+
+  // GroupedBarChart memotong label sumbu X jadi bentuk bulan ("26-07") kecuali
+  // dioverride; dataset berkunci kategori harus tampil dengan labelnya sendiri.
+  it('chart sensor diurutkan menurut jumlah pembacaan dan memakai label device · jenis', async () => {
+    mockApi()
+    const { container } = render(<DataLakePage />)
+    await screen.findByText('DEV-A · H…')
+    const ticks = [...container.querySelectorAll('text')].map((n) => n.textContent)
+    // HUMIDITY (9 pembacaan) mendahului TEMPERATURE (3), labelnya dipotong di tick.
+    expect(ticks.indexOf('DEV-A · H…')).toBeGreaterThanOrEqual(0)
+    expect(ticks.indexOf('DEV-A · H…')).toBeLessThan(ticks.indexOf('DEV-A · T…'))
+  })
+
+  it('label stage CRM tampil utuh, tidak terpotong seperti label bulan', async () => {
+    mockApi({
+      gold: { crm: [{ company_id: 'company-1', stage: 'WON', opportunity_count: 1, total_amount: '500', weighted_amount: '500' }] },
+    })
+    const { container } = render(<DataLakePage />)
+    await screen.findByText('Pipeline CRM per Stage')
+    await waitFor(() => {
+      const ticks = [...container.querySelectorAll('text')].map((n) => n.textContent)
+      expect(ticks).toContain('WON')
+    })
   })
 
   it('meminta Gold inventory dan menggambar chart stok', async () => {

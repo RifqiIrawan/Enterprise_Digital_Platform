@@ -296,6 +296,7 @@ func TestHRGoldIsNoBroaderThanHRAnalytics(t *testing.T) {
 	for gold, analytics := range map[string]string{
 		"/api/dw/lake/gold/payroll-period":   "/api/dw/analytics/payroll-period-summary",
 		"/api/dw/lake/gold/hr-leave-monthly": "/api/dw/analytics/hr-leave-monthly-summary",
+		"/api/dw/lake/gold/hr-kpi-period":    "/api/dw/analytics/hr-kpi-summary",
 	} {
 		allowed := menus(analytics)
 		for m := range menus(gold) {

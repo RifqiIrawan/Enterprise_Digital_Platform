@@ -2,11 +2,14 @@ import { useCallback, useEffect, useState } from 'react'
 import apiClient from '../../services/apiClient.js'
 import GroupedBarChart from '../aibi/GroupedBarChart.jsx'
 import {
+  ASSET_MAINTENANCE_SERIES,
   CRM_PIPELINE_SERIES,
   ECOMMERCE_SERIES,
   FINANCE_SERIES,
   FLEET_DELIVERY_SERIES,
+  HR_KPI_SERIES,
   HR_LEAVE_SERIES,
+  IOT_READINGS_SERIES,
   PAYROLL_SERIES,
   PRODUCTION_DOWNTIME_SERIES,
   PRODUCTION_OEE_SERIES,
@@ -79,6 +82,21 @@ function topProjects(rows) {
     .slice(0, 10)
 }
 
+// GroupedBarChart memendekkan label sumbu X untuk bentuk bulanan ("2026-07-01"
+// -> "26-07"). Dataset berkunci kategori (stage, supplier, proyek, device)
+// memakai label apa adanya; yang panjang dipotong DI TICK saja, nama lengkapnya
+// tetap muncul di tooltip.
+const TICK_MAX = 10
+const categoryTick = (v) => (v.length > TICK_MAX ? `${v.slice(0, TICK_MAX - 1)}…` : v)
+
+// Gold IoT berkunci device + jenis pembacaan: 10 dengan pembacaan terbanyak.
+function topDevices(rows) {
+  return rows
+    .map((r) => ({ month: `${r.device_code} · ${r.reading_type}`, reading_count: Number(r.reading_count) }))
+    .sort((a, b) => b.reading_count - a.reading_count)
+    .slice(0, 10)
+}
+
 const DATASETS = [
   { path: 'finance-monthly', title: 'Revenue vs Expense per Bulan', hint: 'Dataset finance_monthly', series: FINANCE_SERIES, shape: (r) => toSeries(r, ['revenue', 'expense']) },
   { path: 'sales-monthly', title: 'Nilai Penjualan per Bulan', hint: 'Dataset sales_monthly', series: SALES_SERIES, shape: (r) => toSeries(r, ['sales_value']) },
@@ -92,9 +110,12 @@ const DATASETS = [
   { path: 'fleet-monthly', title: 'Pengiriman per Bulan Jadwal', hint: 'Dataset fleet_monthly (selesai vs dibatalkan, menurut scheduled_date)', series: FLEET_DELIVERY_SERIES, format: number, shape: (r) => toSeries(r, ['delivered_count', 'cancelled_count']) },
   { path: 'hr-leave-monthly', title: 'Hari Cuti Disetujui per Bulan', hint: 'Dataset hr_leave_monthly (hanya cuti APPROVED, menurut tanggal mulai)', series: HR_LEAVE_SERIES, format: (v) => `${number(v)} hari`, shape: (r) => toSeries(r, ['annual_days', 'sick_days', 'unpaid_days', 'other_days']) },
   { path: 'payroll-period', title: 'Payroll per Periode', hint: 'Dataset payroll_period (hanya run POSTED)', series: PAYROLL_SERIES, shape: (r) => toSeries(r, ['total_net', 'total_deduction']) },
-  { path: 'purchasing-supplier', title: 'Belanja per Supplier', hint: 'Dataset purchasing_supplier (hanya PO diterima/ditagih, 10 terbesar)', series: PURCHASING_SERIES, shape: topSuppliers },
-  { path: 'crm-pipeline', title: 'Pipeline CRM per Stage', hint: 'Dataset crm_pipeline (semua stage termasuk WON/LOST; terbobot = nilai x peluang)', series: CRM_PIPELINE_SERIES, shape: pipelineSeries },
-  { path: 'project-cost', title: 'Biaya Proyek', hint: 'Dataset project_cost (hanya timesheet POSTED ke GL, 10 terbesar)', series: PROJECT_COST_SERIES, shape: topProjects },
+  { path: 'purchasing-supplier', title: 'Belanja per Supplier', hint: 'Dataset purchasing_supplier (hanya PO diterima/ditagih, 10 terbesar)', series: PURCHASING_SERIES, categorical: true, shape: topSuppliers },
+  { path: 'crm-pipeline', title: 'Pipeline CRM per Stage', hint: 'Dataset crm_pipeline (semua stage termasuk WON/LOST; terbobot = nilai x peluang)', series: CRM_PIPELINE_SERIES, categorical: true, shape: pipelineSeries },
+  { path: 'project-cost', title: 'Biaya Proyek', hint: 'Dataset project_cost (hanya timesheet POSTED ke GL, 10 terbesar)', series: PROJECT_COST_SERIES, categorical: true, shape: topProjects },
+  { path: 'asset-maintenance-monthly', title: 'Perawatan Aset per Bulan Jadwal', hint: 'Dataset asset_maintenance_monthly (terlambat dihitung per tanggal build)', series: ASSET_MAINTENANCE_SERIES, format: number, shape: (r) => toSeries(r, ['completed_count', 'overdue_count', 'cancelled_count']) },
+  { path: 'hr-kpi-period', title: 'Sebaran Rating KPI per Periode', hint: 'Dataset hr_kpi_period (hanya penilaian APPROVED)', series: HR_KPI_SERIES, format: number, shape: (r) => toSeries(r, ['sangat_baik_count', 'baik_count', 'cukup_count', 'perlu_perbaikan_count']) },
+  { path: 'iot-device', title: 'Pembacaan Sensor per Device', hint: 'Dataset iot_device (hanya pembacaan numerik, 10 terbanyak)', series: IOT_READINGS_SERIES, format: number, categorical: true, shape: topDevices },
 ]
 
 const ERROR_TEXT = {
@@ -105,7 +126,7 @@ const ERROR_TEXT = {
 
 // state: undefined = memuat, { rows } = berhasil, { error } = ditolak/gagal.
 function GoldChart({ dataset, state }) {
-  const { title, hint, series, format = rupiah } = dataset
+  const { title, hint, series, format = rupiah, categorical = false } = dataset
   return (
     <div className="card p-3">
       <div className="fw-semibold">{title}</div>
@@ -117,7 +138,7 @@ function GoldChart({ dataset, state }) {
       ) : state.rows.length === 0 ? (
         <div className="text-secondary small">Dataset Gold kosong untuk company ini. Jalankan build.</div>
       ) : (
-        <GroupedBarChart data={state.rows} series={series} formatValue={format} />
+        <GroupedBarChart data={state.rows} series={series} formatValue={format} formatCategoryTick={categorical ? categoryTick : undefined} />
       )}
     </div>
   )

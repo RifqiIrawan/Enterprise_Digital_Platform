@@ -326,6 +326,7 @@ Setiap endpoint yang dilewatkan gateway beserta izin yang dituntutnya, dihasilka
 | POST | `/api/dw/lake/backfill` | Create `/dw/sync-status` |
 | POST | `/api/dw/lake/build` | Create `/dw/sync-status` |
 | GET | `/api/dw/lake/gold/*` | Salah satu: View `/ai-bi/dashboards`, View `/bi/executive`, View `/bi/finance`, View `/bi/sales` |
+| GET | `/api/dw/lake/gold/hr-kpi-period` | Salah satu: View `/ai-bi/dashboards`, View `/bi/executive`, View `/bi/hr` |
 | GET | `/api/dw/lake/gold/hr-leave-monthly` | Salah satu: View `/ai-bi/dashboards`, View `/bi/hr` |
 | GET | `/api/dw/lake/gold/payroll-period` | Salah satu: View `/ai-bi/dashboards`, View `/bi/finance`, View `/bi/hr` |
 | GET | `/api/dw/lake/reconcile` | View `/dw/sync-status` |

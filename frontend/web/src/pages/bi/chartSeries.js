@@ -112,6 +112,10 @@ export const ASSET_MAINTENANCE_SERIES = [
   { key: 'cancelled_count', label: 'Dibatalkan', color: 'var(--bs-secondary)' },
 ]
 
+// Jumlah pembacaan per device/jenis. Rata-rata TIDAK dijadikan batang: suhu,
+// kelembapan, dan tekanan berbeda satuan sehingga tidak bisa berbagi sumbu Y.
+export const IOT_READINGS_SERIES = [{ key: 'reading_count', label: 'Jumlah Pembacaan', color: 'var(--bs-primary)' }]
+
 export const PURCHASING_SERIES = [{ key: 'total_spend', label: 'Belanja', color: 'var(--bs-primary)' }]
 
 export const ECOMMERCE_SERIES = [{ key: 'revenue', label: 'Penjualan', color: 'var(--bs-primary)' }]

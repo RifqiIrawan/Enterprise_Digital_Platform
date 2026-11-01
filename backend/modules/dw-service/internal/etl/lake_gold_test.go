@@ -1078,3 +1078,217 @@ func TestGold_ProjectCostAgreesWithClickHouse(t *testing.T) {
 		t.Errorf("PRJ-A = %d timesheet / %s, want 2 / 1000", a.TimesheetCount, a.PostedAmount)
 	}
 }
+
+// TestGold_AssetMaintenanceAgreesWithClickHouse: overdue dihitung terhadap
+// tanggal build (sama dengan today() ClickHouse), selisih hari boleh negatif,
+// dan jadwal yang berubah jadi COMPLETED sesudah ditulis pertama kali.
+func TestGold_AssetMaintenanceAgreesWithClickHouse(t *testing.T) {
+	ctx := context.Background()
+	lake := testLake(t)
+	companyID := uuid.New()
+	v1, v2 := time.Now().Add(-time.Hour), time.Now()
+
+	done := "2026-08-14"  // 4 hari setelah jadwal
+	early := "2026-08-08" // 2 hari SEBELUM jadwal
+	moving := assetRow(companyID, "2026-08-12", "SCHEDULED", nil, t)
+	finished := moving
+	d := mustDate(t, "2026-08-15")
+	finished.Status, finished.CompletedDate = "COMPLETED", &d // selesai sesudah versi 1
+	batches := []struct {
+		rows []ch.AssetMaintenanceRow
+		at   time.Time
+	}{
+		{[]ch.AssetMaintenanceRow{moving}, v1},
+		{[]ch.AssetMaintenanceRow{
+			finished,
+			assetRow(companyID, "2026-08-10", "COMPLETED", &done, t),
+			assetRow(companyID, "2026-08-10", "COMPLETED", &early, t),
+			assetRow(companyID, "2026-08-11", "CANCELLED", nil, t),
+			assetRow(companyID, "2020-01-05", "SCHEDULED", nil, t), // pasti terlambat
+			assetRow(companyID, "2099-03-01", "SCHEDULED", nil, t), // belum jatuh tempo
+			assetRow(uuid.New(), "2026-08-10", "COMPLETED", &done, t),
+		}, v2},
+	}
+	for _, b := range batches {
+		if err := chClient.InsertAssetMaintenance(ctx, b.rows, b.at); err != nil {
+			t.Fatal(err)
+		}
+		if err := lake.WriteJSONLines(ctx, assetSourceTable, b.rows, b.at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, e := range lake.BuildAll(ctx, nil, true).Errors {
+		t.Errorf("BuildAll: %s", e)
+	}
+
+	want, err := chClient.AssetMaintenanceSummary(ctx, companyID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := readGold[datalake.AssetMaintenanceMonthlyRow](t, lake, datalake.GoldAssetMaintenanceMonthly, companyID)
+	if len(want) != 3 || len(got) != 3 {
+		t.Fatalf("months: clickhouse=%d gold=%d, want 3 each", len(want), len(got))
+	}
+	for i := range want {
+		g, w := got[i], want[i]
+		if g.Month != w.Month || uint64(g.ScheduledCount) != w.ScheduledCount || uint64(g.CompletedCount) != w.CompletedCount ||
+			uint64(g.CancelledCount) != w.CancelledCount || uint64(g.OverdueCount) != w.OverdueCount {
+			t.Errorf("%s: gold %+v != clickhouse %+v", w.Month, g, w)
+		}
+		if (g.AvgDelayDays == nil) != (w.AvgDelayDays == nil) || (g.AvgDelayDays != nil && math.Abs(*g.AvgDelayDays-*w.AvgDelayDays) > 0.0001) {
+			t.Errorf("%s avg delay gold=%v clickhouse=%v", w.Month, g.AvgDelayDays, w.AvgDelayDays)
+		}
+	}
+	// Agustus: 4 jadwal (satu berubah selesai), 3 selesai, 1 batal; rata-rata (4 + -2 + 3) / 3.
+	aug := got[1]
+	if aug.ScheduledCount != 4 || aug.CompletedCount != 3 || aug.CancelledCount != 1 || aug.OverdueCount != 0 {
+		t.Errorf("Agustus = %+v, want 4 jadwal / 3 selesai / 1 batal / 0 terlambat", aug)
+	}
+	if aug.AvgDelayDays == nil || math.Abs(*aug.AvgDelayDays-5.0/3) > 0.0001 {
+		t.Errorf("Agustus avg delay = %v, want 5/3", aug.AvgDelayDays)
+	}
+	if got[0].OverdueCount != 1 || got[2].OverdueCount != 0 {
+		t.Errorf("overdue 2020 / 2099 = %d / %d, want 1 / 0", got[0].OverdueCount, got[2].OverdueCount)
+	}
+}
+
+// TestGold_IoTDeviceAgreesWithClickHouse: per (device, jenis), hanya pembacaan
+// numerik, dan satu pembacaan yang dikoreksi sesudah ditulis pertama kali.
+func TestGold_IoTDeviceAgreesWithClickHouse(t *testing.T) {
+	ctx := context.Background()
+	lake := testLake(t)
+	companyID := uuid.New()
+	v1, v2 := time.Now().Add(-time.Hour), time.Now()
+	num := func(f float64) *float64 { return &f }
+	code := "DEV-" + uuid.NewString()[:6]
+
+	wrong := iotRow(companyID, code, "TEMPERATURE", num(99), "2026-08-01T08:00:00Z")
+	fixed := wrong
+	fixed.ValueNumeric = num(30.5) // dikoreksi sesudah versi 1 (ReadingID sama)
+	batches := []struct {
+		rows []ch.IoTReadingRow
+		at   time.Time
+	}{
+		{[]ch.IoTReadingRow{wrong}, v1},
+		{[]ch.IoTReadingRow{
+			fixed,
+			iotRow(companyID, code, "TEMPERATURE", num(34.25), "2026-08-01T09:00:07Z"),
+			iotRow(companyID, code, "TEMPERATURE", num(-2.5), "2026-08-01T07:00:00Z"),
+			iotRow(companyID, code, "HUMIDITY", num(70), "2026-08-01T09:30:00Z"),
+			iotRow(companyID, code, "STATUS", nil, "2026-08-01T10:00:00Z"), // teks: dibuang
+			iotRow(uuid.New(), code, "TEMPERATURE", num(1000), "2026-08-01T09:00:00Z"),
+		}, v2},
+	}
+	for _, b := range batches {
+		if err := chClient.InsertIoTReadings(ctx, b.rows, b.at); err != nil {
+			t.Fatal(err)
+		}
+		if err := lake.WriteJSONLines(ctx, iotSourceTable, b.rows, b.at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, e := range lake.BuildAll(ctx, nil, true).Errors {
+		t.Errorf("BuildAll: %s", e)
+	}
+
+	want, err := chClient.IoTDeviceSummary(ctx, companyID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := readGold[datalake.IoTDeviceRow](t, lake, datalake.GoldIoTDevice, companyID)
+	if len(want) != 2 || len(got) != 2 {
+		t.Fatalf("groups: clickhouse=%d gold=%d, want 2 each", len(want), len(got))
+	}
+	for i := range want {
+		g, w := got[i], want[i]
+		if g.DeviceCode != w.DeviceCode || g.ReadingType != w.ReadingType || uint64(g.ReadingCount) != w.ReadingCount {
+			t.Errorf("gold %+v != clickhouse %+v", g, w)
+			continue
+		}
+		if !g.MinValue.Equal(*w.MinValue) || !g.MaxValue.Equal(*w.MaxValue) {
+			t.Errorf("%s/%s min/max gold=%s/%s clickhouse=%s/%s", g.DeviceCode, g.ReadingType, g.MinValue, g.MaxValue, w.MinValue, w.MaxValue)
+		}
+		if g.AvgValue == nil || w.AvgValue == nil || math.Abs(*g.AvgValue-*w.AvgValue) > 0.0001 {
+			t.Errorf("%s avg gold=%v clickhouse=%v", g.ReadingType, g.AvgValue, w.AvgValue)
+		}
+		wt, perr := time.Parse("2006-01-02 15:04:05", w.LastReadAt)
+		gt, gerr := time.Parse(time.RFC3339, g.LastReadAt)
+		if perr != nil || gerr != nil || !wt.Equal(gt) {
+			t.Errorf("%s last_read_at gold=%q clickhouse=%q", g.ReadingType, g.LastReadAt, w.LastReadAt)
+		}
+	}
+	// Suhu: 30.5 (hasil koreksi, BUKAN 99), 34.25, -2.5 -> n=3, min -2.5, max 34.25, avg 20.75.
+	temp := got[1]
+	if temp.ReadingType != "TEMPERATURE" || temp.ReadingCount != 3 ||
+		!temp.MinValue.Equal(decimal.RequireFromString("-2.5")) || !temp.MaxValue.Equal(decimal.RequireFromString("34.25")) ||
+		temp.AvgValue == nil || math.Abs(*temp.AvgValue-20.75) > 0.0001 {
+		t.Errorf("TEMPERATURE = %+v, want n=3 min=-2.5 max=34.25 avg=20.75", temp)
+	}
+}
+
+// TestGold_HRKPIPeriodAgreesWithClickHouse: rata-rata dan sebaran rating hanya
+// dari APPROVED, periode tanpa penilaian disetujui bernilai null (bukan 0), dan
+// penilaian yang disetujui sesudah ditulis pertama kali sebagai DRAFT.
+func TestGold_HRKPIPeriodAgreesWithClickHouse(t *testing.T) {
+	ctx := context.Background()
+	lake := testLake(t)
+	companyID := uuid.New()
+	v1, v2 := time.Now().Add(-time.Hour), time.Now()
+
+	draft := hrKPI(companyID, "2026-07", "DRAFT", 10, "PERLU PERBAIKAN")
+	approved := draft
+	approved.Status, approved.TotalScore, approved.Rating = "APPROVED", 92.25, "SANGAT BAIK" // disetujui sesudah versi 1
+	batches := []struct {
+		rows []ch.HRKPIReviewRow
+		at   time.Time
+	}{
+		{[]ch.HRKPIReviewRow{draft}, v1},
+		{[]ch.HRKPIReviewRow{
+			approved,
+			hrKPI(companyID, "2026-07", "APPROVED", 80, "BAIK"),
+			hrKPI(companyID, "2026-07", "APPROVED", 60.5, "CUKUP"),
+			hrKPI(companyID, "2026-07", "REJECTED", 5, "PERLU PERBAIKAN"),
+			hrKPI(companyID, "2026-08", "DRAFT", 70, "BAIK"), // periode tanpa yang disetujui
+			hrKPI(uuid.New(), "2026-07", "APPROVED", 100, "SANGAT BAIK"),
+		}, v2},
+	}
+	for _, b := range batches {
+		if err := chClient.InsertHRKPIReviews(ctx, b.rows, b.at); err != nil {
+			t.Fatal(err)
+		}
+		if err := lake.WriteJSONLines(ctx, hrKPISourceTable, b.rows, b.at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, e := range lake.BuildAll(ctx, nil, true).Errors {
+		t.Errorf("BuildAll: %s", e)
+	}
+
+	want, err := chClient.HRKPISummary(ctx, companyID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := readGold[datalake.HRKPIPeriodRow](t, lake, datalake.GoldHRKPIPeriod, companyID)
+	if len(want) != 2 || len(got) != 2 {
+		t.Fatalf("periods: clickhouse=%d gold=%d, want 2 each", len(want), len(got))
+	}
+	for i := range want {
+		g, w := got[i], want[i]
+		if g.Period != w.Period || uint64(g.ReviewCount) != w.ReviewCount || uint64(g.ApprovedCount) != w.ApprovedCount ||
+			uint64(g.SangatBaikCount) != w.SangatBaikCount || uint64(g.BaikCount) != w.BaikCount ||
+			uint64(g.CukupCount) != w.CukupCount || uint64(g.PerluPerbaikan) != w.PerluPerbaikan {
+			t.Errorf("%s: gold %+v != clickhouse %+v", w.Period, g, w)
+		}
+		if (g.AvgScore == nil) != (w.AvgScore == nil) || (g.AvgScore != nil && math.Abs(*g.AvgScore-*w.AvgScore) > 0.0001) {
+			t.Errorf("%s avg gold=%v clickhouse=%v", w.Period, g.AvgScore, w.AvgScore)
+		}
+	}
+	// Juli: 4 penilaian, 3 disetujui (92.25, 80, 60.5) -> avg 77.583...; DRAFT awal tidak ikut.
+	jul := got[0]
+	if jul.ReviewCount != 4 || jul.ApprovedCount != 3 || jul.AvgScore == nil || math.Abs(*jul.AvgScore-232.75/3) > 0.0001 {
+		t.Errorf("Juli = %+v, want 4 penilaian / 3 disetujui / avg 77.5833", jul)
+	}
+	if got[1].AvgScore != nil {
+		t.Errorf("Agustus avg = %v, want null (belum ada yang disetujui)", *got[1].AvgScore)
+	}
+}

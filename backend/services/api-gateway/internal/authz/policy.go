@@ -446,6 +446,7 @@ var Rules = []Rule{
 	// cuti bukan "angka perusahaan" untuk dashboard Penjualan/Eksekutif).
 	{"GET", "/api/dw/lake/gold/payroll-period", viewAny("/ai-bi/dashboards", "/bi/finance", "/bi/hr")},
 	{"GET", "/api/dw/lake/gold/hr-leave-monthly", viewAny("/ai-bi/dashboards", "/bi/hr")},
+	{"GET", "/api/dw/lake/gold/hr-kpi-period", viewAny("/ai-bi/dashboards", "/bi/executive", "/bi/hr")},
 
 	// ---------- rag-service (Fase 10) ----------
 	// Chatbot dokumentasi. Bertanya = View pada menunya; ini bacaan, bukan

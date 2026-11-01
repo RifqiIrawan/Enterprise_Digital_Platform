@@ -28,21 +28,24 @@ import (
 const goldPrefix = "gold/"
 
 const (
-	GoldFinanceMonthly     = "finance_monthly"
-	GoldSalesMonthly       = "sales_monthly"
-	GoldInventoryMonthly   = "inventory_monthly"
-	GoldDowntimeMonthly    = "downtime_monthly"
-	GoldOEEMonthly         = "oee_monthly"
-	GoldQCMonthly          = "qc_monthly"
-	GoldProductionMonthly  = "production_monthly"
-	GoldEcommerceMonthly   = "ecommerce_monthly"
-	GoldTicketingMonthly   = "ticketing_monthly"
-	GoldFleetMonthly       = "fleet_monthly"
-	GoldHRLeaveMonthly     = "hr_leave_monthly"
-	GoldPayrollPeriod      = "payroll_period"
-	GoldPurchasingSupplier = "purchasing_supplier"
-	GoldCRMPipeline        = "crm_pipeline"
-	GoldProjectCost        = "project_cost"
+	GoldFinanceMonthly          = "finance_monthly"
+	GoldSalesMonthly            = "sales_monthly"
+	GoldInventoryMonthly        = "inventory_monthly"
+	GoldDowntimeMonthly         = "downtime_monthly"
+	GoldOEEMonthly              = "oee_monthly"
+	GoldQCMonthly               = "qc_monthly"
+	GoldProductionMonthly       = "production_monthly"
+	GoldEcommerceMonthly        = "ecommerce_monthly"
+	GoldTicketingMonthly        = "ticketing_monthly"
+	GoldFleetMonthly            = "fleet_monthly"
+	GoldHRLeaveMonthly          = "hr_leave_monthly"
+	GoldPayrollPeriod           = "payroll_period"
+	GoldPurchasingSupplier      = "purchasing_supplier"
+	GoldCRMPipeline             = "crm_pipeline"
+	GoldAssetMaintenanceMonthly = "asset_maintenance_monthly"
+	GoldIoTDevice               = "iot_device"
+	GoldHRKPIPeriod             = "hr_kpi_period"
+	GoldProjectCost             = "project_cost"
 )
 
 type InventoryMonthlyRow struct {
@@ -154,6 +157,18 @@ func (c *Client) BuildGold(ctx context.Context) ([]GoldStats, error) {
 	if err != nil {
 		return nil, err
 	}
+	assetM, err := c.buildAssetMaintenanceMonthly(ctx)
+	if err != nil {
+		return nil, err
+	}
+	iot, err := c.buildIoTDevice(ctx)
+	if err != nil {
+		return nil, err
+	}
+	kpi, err := c.buildHRKPIPeriod(ctx)
+	if err != nil {
+		return nil, err
+	}
 	return []GoldStats{
 		{Dataset: GoldFinanceMonthly, Rows: fin},
 		{Dataset: GoldSalesMonthly, Rows: sales},
@@ -170,6 +185,9 @@ func (c *Client) BuildGold(ctx context.Context) ([]GoldStats, error) {
 		{Dataset: GoldPurchasingSupplier, Rows: purch},
 		{Dataset: GoldCRMPipeline, Rows: crm},
 		{Dataset: GoldProjectCost, Rows: projCost},
+		{Dataset: GoldAssetMaintenanceMonthly, Rows: assetM},
+		{Dataset: GoldIoTDevice, Rows: iot},
+		{Dataset: GoldHRKPIPeriod, Rows: kpi},
 	}, nil
 }
 
@@ -1248,4 +1266,272 @@ func (c *Client) buildProjectCost(ctx context.Context) (int, error) {
 		buf.WriteByte('\n')
 	}
 	return len(keys), c.put(ctx, goldKey(GoldProjectCost), buf.Bytes())
+}
+
+// AssetMaintenanceMonthlyRow: jadwal perawatan per bulan scheduled_date.
+// overdue_count dihitung terhadap tanggal BUILD (as_of), bukan dibekukan di
+// ETL dan bukan tanggal data: sama dengan today() pada
+// AssetMaintenanceSummary, tetapi Gold adalah salinan beku, jadi as_of
+// dicatat supaya pembaca tahu "terlambat" sejak kapan. avg_delay_days hanya
+// dari yang sudah selesai (selisih hari kalender, boleh negatif bila lebih
+// awal); null bila belum ada yang selesai.
+type AssetMaintenanceMonthlyRow struct {
+	CompanyID      string   `json:"company_id"`
+	Month          string   `json:"month"` // YYYY-MM-01
+	AsOf           string   `json:"as_of"` // YYYY-MM-DD (UTC) saat build
+	ScheduledCount int      `json:"scheduled_count"`
+	CompletedCount int      `json:"completed_count"`
+	CancelledCount int      `json:"cancelled_count"`
+	OverdueCount   int      `json:"overdue_count"`
+	DelaySamples   int      `json:"delay_samples"`
+	DelayDaysTotal int64    `json:"delay_days_total"`
+	AvgDelayDays   *float64 `json:"avg_delay_days"`
+}
+
+// dayOf mengambil tanggal kalender dari awalan teks kolom Date (lihat monthOf).
+func dayOf(date string) (time.Time, bool) {
+	if len(date) < 10 {
+		return time.Time{}, false
+	}
+	d, err := time.Parse("2006-01-02", date[:10])
+	return d, err == nil
+}
+
+func (c *Client) buildAssetMaintenanceMonthly(ctx context.Context) (int, error) {
+	now := time.Now().UTC()
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+	asOf := today.Format("2006-01-02")
+	agg := map[monthKey]*AssetMaintenanceMonthlyRow{}
+	err := c.EachSilver(ctx, "asset_maintenance", func(l []byte) error {
+		var r struct {
+			CompanyID     string
+			ScheduledDate string
+			CompletedDate *string
+			Status        string
+		}
+		if err := json.Unmarshal(l, &r); err != nil {
+			return fmt.Errorf("gold asset maintenance: baris Silver rusak: %w", err)
+		}
+		month, ok := monthOf(r.ScheduledDate)
+		if !ok {
+			return nil
+		}
+		scheduled, ok := dayOf(r.ScheduledDate)
+		if !ok {
+			return nil
+		}
+		k := monthKey{r.CompanyID, month}
+		row := agg[k]
+		if row == nil {
+			row = &AssetMaintenanceMonthlyRow{CompanyID: r.CompanyID, Month: month, AsOf: asOf}
+			agg[k] = row
+		}
+		row.ScheduledCount++
+		switch r.Status {
+		case "COMPLETED":
+			row.CompletedCount++
+		case "CANCELLED":
+			row.CancelledCount++
+		default:
+			if scheduled.Before(today) {
+				row.OverdueCount++
+			}
+		}
+		if r.CompletedDate != nil {
+			if done, ok := dayOf(*r.CompletedDate); ok {
+				row.DelaySamples++
+				row.DelayDaysTotal += int64(done.Sub(scheduled).Hours() / 24)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
+
+	keys := sortedMonthKeys(agg)
+	var buf bytes.Buffer
+	for _, k := range keys {
+		row := agg[k]
+		if row.DelaySamples > 0 {
+			avg := float64(row.DelayDaysTotal) / float64(row.DelaySamples)
+			row.AvgDelayDays = &avg
+		}
+		b, _ := json.Marshal(row)
+		buf.Write(b)
+		buf.WriteByte('\n')
+	}
+	return len(keys), c.put(ctx, goldKey(GoldAssetMaintenanceMonthly), buf.Bytes())
+}
+
+// IoTDeviceRow: ringkasan pembacaan per (device, jenis pembacaan), bukan per
+// device: satu device bisa mengirim suhu dan kelembapan, dan merata-ratakan
+// keduanya tidak bermakna. Hanya pembacaan numerik. Nilai dibulatkan ke 4
+// desimal PER PEMBACAAN, sama dengan kolom Decimal(15,4) di ClickHouse, supaya
+// rata-rata sama persis. last_read_at dalam UTC, presisi detik (kolom
+// DateTime).
+type IoTDeviceRow struct {
+	CompanyID    string          `json:"company_id"`
+	DeviceCode   string          `json:"device_code"`
+	DeviceType   string          `json:"device_type"`
+	ReadingType  string          `json:"reading_type"`
+	ReadingCount int64           `json:"reading_count"`
+	SumValue     decimal.Decimal `json:"sum_value"`
+	AvgValue     *float64        `json:"avg_value"`
+	MinValue     decimal.Decimal `json:"min_value"`
+	MaxValue     decimal.Decimal `json:"max_value"`
+	LastReadAt   string          `json:"last_read_at"`
+}
+
+func (c *Client) buildIoTDevice(ctx context.Context) (int, error) {
+	type key struct{ company, device, reading string }
+	agg := map[key]*IoTDeviceRow{}
+	last := map[key]time.Time{}
+	err := c.EachSilver(ctx, "iot_readings", func(l []byte) error {
+		var r struct {
+			CompanyID    string
+			DeviceCode   string
+			DeviceType   string
+			ReadingType  string
+			ValueNumeric *float64
+			RecordedAt   time.Time
+		}
+		if err := json.Unmarshal(l, &r); err != nil {
+			return fmt.Errorf("gold iot: baris Silver rusak: %w", err)
+		}
+		if r.ValueNumeric == nil {
+			return nil
+		}
+		k := key{r.CompanyID, r.DeviceCode, r.ReadingType}
+		v := decimal.NewFromFloat(*r.ValueNumeric).Round(4)
+		row := agg[k]
+		if row == nil {
+			row = &IoTDeviceRow{CompanyID: r.CompanyID, DeviceCode: r.DeviceCode, DeviceType: r.DeviceType, ReadingType: r.ReadingType, MinValue: v, MaxValue: v}
+			agg[k] = row
+		}
+		row.ReadingCount++
+		row.SumValue = row.SumValue.Add(v)
+		if v.LessThan(row.MinValue) {
+			row.MinValue = v
+		}
+		if v.GreaterThan(row.MaxValue) {
+			row.MaxValue = v
+		}
+		if t := r.RecordedAt.UTC().Truncate(time.Second); t.After(last[k]) {
+			last[k] = t
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
+
+	keys := make([]key, 0, len(agg))
+	for k := range agg {
+		keys = append(keys, k)
+	}
+	sort.Slice(keys, func(i, j int) bool {
+		a, b := keys[i], keys[j]
+		if a.company != b.company {
+			return a.company < b.company
+		}
+		if a.device != b.device {
+			return a.device < b.device
+		}
+		return a.reading < b.reading
+	})
+	var buf bytes.Buffer
+	for _, k := range keys {
+		row := agg[k]
+		avg, _ := row.SumValue.Div(decimal.NewFromInt(row.ReadingCount)).Float64()
+		row.AvgValue = &avg
+		row.LastReadAt = last[k].Format("2006-01-02T15:04:05Z")
+		b, _ := json.Marshal(row)
+		buf.Write(b)
+		buf.WriteByte('\n')
+	}
+	return len(keys), c.put(ctx, goldKey(GoldIoTDevice), buf.Bytes())
+}
+
+// HRKPIPeriodRow: penilaian KPI per periode. Rata-rata dan sebaran rating
+// HANYA dari penilaian APPROVED (DRAFT belum final, REJECTED dinyatakan tidak
+// sah). Skor dibulatkan ke 2 desimal per baris, sama dengan Decimal(6,2) di
+// ClickHouse. avg_score null bila belum ada yang disetujui, bukan 0.
+type HRKPIPeriodRow struct {
+	CompanyID       string   `json:"company_id"`
+	Period          string   `json:"period"`
+	ReviewCount     int      `json:"review_count"`
+	ApprovedCount   int      `json:"approved_count"`
+	AvgScore        *float64 `json:"avg_score"`
+	SangatBaikCount int      `json:"sangat_baik_count"`
+	BaikCount       int      `json:"baik_count"`
+	CukupCount      int      `json:"cukup_count"`
+	PerluPerbaikan  int      `json:"perlu_perbaikan_count"`
+}
+
+func (c *Client) buildHRKPIPeriod(ctx context.Context) (int, error) {
+	type key struct{ company, period string }
+	agg := map[key]*HRKPIPeriodRow{}
+	sums := map[key]decimal.Decimal{}
+	err := c.EachSilver(ctx, "hr_kpi_reviews", func(l []byte) error {
+		var r struct {
+			CompanyID  string
+			Period     string
+			Status     string
+			TotalScore float64
+			Rating     string
+		}
+		if err := json.Unmarshal(l, &r); err != nil {
+			return fmt.Errorf("gold hr kpi: baris Silver rusak: %w", err)
+		}
+		k := key{r.CompanyID, r.Period}
+		row := agg[k]
+		if row == nil {
+			row = &HRKPIPeriodRow{CompanyID: r.CompanyID, Period: r.Period}
+			agg[k] = row
+		}
+		row.ReviewCount++
+		if r.Status != "APPROVED" {
+			return nil
+		}
+		row.ApprovedCount++
+		sums[k] = sums[k].Add(decimal.NewFromFloat(r.TotalScore).Round(2))
+		switch r.Rating {
+		case "SANGAT BAIK":
+			row.SangatBaikCount++
+		case "BAIK":
+			row.BaikCount++
+		case "CUKUP":
+			row.CukupCount++
+		case "PERLU PERBAIKAN":
+			row.PerluPerbaikan++
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
+
+	keys := make([]key, 0, len(agg))
+	for k := range agg {
+		keys = append(keys, k)
+	}
+	sort.Slice(keys, func(i, j int) bool {
+		if keys[i].company != keys[j].company {
+			return keys[i].company < keys[j].company
+		}
+		return keys[i].period < keys[j].period
+	})
+	var buf bytes.Buffer
+	for _, k := range keys {
+		row := agg[k]
+		if row.ApprovedCount > 0 {
+			avg, _ := sums[k].Div(decimal.NewFromInt(int64(row.ApprovedCount))).Float64()
+			row.AvgScore = &avg
+		}
+		b, _ := json.Marshal(row)
+		buf.Write(b)
+		buf.WriteByte('\n')
+	}
+	return len(keys), c.put(ctx, goldKey(GoldHRKPIPeriod), buf.Bytes())
 }
