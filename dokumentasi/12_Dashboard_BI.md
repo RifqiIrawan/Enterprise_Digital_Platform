@@ -56,10 +56,10 @@ BI layer EDP adalah **React SPA** (`frontend/web/`) yang mengkonsumsi semua serv
 | `/hr/payroll` | PayrollPage | Payroll run + posting ke GL |
 | `/hr/leave` | LeavePage | Pengajuan cuti (submit → approve/reject); cuti berbayar yang disetujui dihitung sebagai hadir pada payroll, cuti tanpa gaji tidak |
 | `/hr/overtime` | OvertimePage | Pengajuan lembur (approve/reject); lembur APPROVED menambah gross payroll |
-| `/hr/holidays` | HolidaysPage | Master hari libur |
-| `/hr/leave-quota` | LeaveQuotaPage | Kuota cuti per karyawan |
-| `/hr/kpi-indicators` | KpiIndicatorsPage | Master indikator KPI |
-| `/hr/kpi-reviews` | KpiReviewsPage | Penilaian KPI (submit → approve/reject) |
+| `/hr/holidays` | HolidaysPage | Kalender hari libur: tanggal di sini bukan hari kerja dan tidak dihitung sebagai hari cuti |
+| `/hr/leave-quota` | LeaveQuotaPage | Jatah cuti tahunan per karyawan; hari terpakai dihitung dari cuti tahunan |
+| `/hr/kpi-indicators` | KpiIndicatorsPage | Master indikator penilaian kinerja; penilaian baru menyalin indikator aktif beserta targetnya |
+| `/hr/kpi-reviews` | KpiReviewsPage | Penilaian KPI (submit → approve/reject); nilai = pencapaian (realisasi/target, maksimal 150%) x bobot indikator |
 
 ### Sales
 | Path | Komponen | Fungsi |
@@ -90,16 +90,16 @@ BI layer EDP adalah **React SPA** (`frontend/web/`) yang mengkonsumsi semua serv
 | `/production/bom` | BomPage | Bill of Material: buat dan sunting komponen / formula (persen per batch) |
 | `/production/oee` | OeePage | OEE per mesin (Availability × Performance × Quality) dan penyebab downtime dengan kumulatif Pareto |
 | `/production/work-orders` | WorkOrdersPage | WO lifecycle; WO DRAFT bisa diedit (kebutuhan komponen dihitung ulang dari BOM) |
-| `/production/machines` | MachinesPage | Master mesin dan ideal cycle time |
-| `/production/shifts` | ShiftsPage | Master shift dan menit istirahat |
-| `/production/runs` | ProductionRunsPage | Eksekusi produksi (MES): mulai run, catat output dan downtime, tutup run |
+| `/production/machines` | MachinesPage | Master mesin dan cycle time ideal (menit per unit), penyebut faktor Performance di OEE |
+| `/production/shifts` | ShiftsPage | Master shift dan menit istirahat; waktu produktif (jam kerja dikurangi istirahat) menjadi penyebut faktor Availability di OEE |
+| `/production/runs` | ProductionRunsPage | Eksekusi produksi (MES): satu mesin, satu shift, satu hari; catat output dan downtime, lalu tutup run. Tidak memutasi stok (itu terjadi saat Work Order diselesaikan) |
 | `/production/schedule` | ProductionSchedulePage | View WO by date |
 | `/qc/standards` | QualityStandardsPage | Standar mutu per produk |
 | `/qc/inspections` | QualityInspectionsPage | Inspeksi (PASS/FAIL/PARTIAL otomatis) |
 | `/asset/register` | AssetRegisterPage | CRUD aset |
 | `/asset/maintenance` | MaintenanceSchedulePage | Jadwal maintenance |
-| `/asset/calibration` | CalibrationPage | Jadwal kalibrasi (selesai/batal); sertifikat masih berupa nomor, belum lampiran berkas |
-| `/asset/depreciation` | DepreciationPage | Run penyusutan aset dan posting ke GL |
+| `/asset/calibration` | CalibrationPage | Kalibrasi alat ukur (selesai/batal); hasil lolos otomatis menjadwalkan kalibrasi berikutnya sesuai interval. Sertifikat masih berupa nomor, belum lampiran berkas |
+| `/asset/depreciation` | DepreciationPage | Penyusutan dihitung per bulan untuk seluruh aset company lalu diposting ke GL sebagai satu jurnal; periode harus urut (yang sudah diposting tidak bisa dihitung mundur) |
 
 ### IoT
 | Path | Komponen | Fungsi |
