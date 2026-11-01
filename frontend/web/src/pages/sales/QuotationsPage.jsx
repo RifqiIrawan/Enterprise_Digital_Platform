@@ -37,6 +37,7 @@ function QuotationsPage() {
   const [error, setError] = useState('')
 
   const [creating, setCreating] = useState(false)
+  const [editingId, setEditingId] = useState(null)
   const [form, setForm] = useState(emptyForm)
   const [formError, setFormError] = useState('')
   const [saving, setSaving] = useState(false)
@@ -77,14 +78,44 @@ function QuotationsPage() {
   const subtotal = form.lines.reduce((sum, l) => sum + (Number(l.quantity) || 0) * (Number(l.unit_price) || 0), 0)
   const total = subtotal + (Number(form.tax_amount) || 0)
 
+  function closeForm() {
+    setCreating(false)
+    setEditingId(null)
+    setForm(emptyForm)
+    setFormError('')
+  }
+
+  // Hanya DRAFT yang bisa diedit; baris diambil dari detail karena daftar
+  // quotation tidak memuat barisnya.
+  async function startEdit(q) {
+    setError('')
+    try {
+      const { data } = await apiClient.get(`/api/sales/quotations/${q.id}`)
+      setForm({
+        customer_id: data.customer_id,
+        quotation_date: String(data.quotation_date).slice(0, 10),
+        valid_until: data.valid_until ? String(data.valid_until).slice(0, 10) : '',
+        tax_amount: data.tax_amount ? String(data.tax_amount) : '',
+        notes: data.notes ?? '',
+        lines: data.lines.map((l) => ({
+          product_name: l.product_name,
+          description: l.description ?? '',
+          quantity: l.quantity,
+          unit_price: l.unit_price,
+        })),
+      })
+      setEditingId(q.id)
+    } catch {
+      setError('Gagal memuat detail quotation.')
+    }
+  }
+
   async function handleSubmit(e) {
     e.preventDefault()
     setSaving(true)
     setFormError('')
     try {
-      await apiClient.post('/api/sales/quotations', {
-        company_id: companyId,
-        branch_id: branchId || null,
+      const payload = {
         customer_id: form.customer_id,
         quotation_date: form.quotation_date,
         valid_until: form.valid_until || null,
@@ -98,12 +129,16 @@ function QuotationsPage() {
             quantity: Number(l.quantity) || 0,
             unit_price: Number(l.unit_price) || 0,
           })),
-      })
-      setCreating(false)
-      setForm(emptyForm)
+      }
+      if (editingId) {
+        await apiClient.put(`/api/sales/quotations/${editingId}`, payload)
+      } else {
+        await apiClient.post('/api/sales/quotations', { company_id: companyId, branch_id: branchId || null, ...payload })
+      }
+      closeForm()
       loadQuotations(companyId, branchId)
     } catch (err) {
-      setFormError(err.response?.data?.error ?? 'Gagal membuat quotation')
+      setFormError(err.response?.data?.error ?? (editingId ? 'Gagal menyimpan perubahan' : 'Gagal membuat quotation'))
     } finally {
       setSaving(false)
     }
@@ -151,6 +186,11 @@ function QuotationsPage() {
       cellClassName: 'text-end',
       render: (q) => (
         <div className="d-flex gap-1 justify-content-end">
+          {can('update') && q.status === 'DRAFT' && (
+            <button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => startEdit(q)}>
+              Edit
+            </button>
+          )}
           {can('update') && q.status === 'DRAFT' && (
             <button type="button" className="btn btn-sm btn-outline-info" disabled={actingId === q.id} onClick={() => handleAction(q.id, 'send')}>
               Kirim
@@ -212,17 +252,17 @@ function QuotationsPage() {
         />
       </div>
 
-      {creating && (
+      {(creating || editingId) && (
         <Modal
-          title="Buat Quotation"
-          onClose={() => setCreating(false)}
+          title={editingId ? 'Edit Quotation' : 'Buat Quotation'}
+          onClose={closeForm}
           footer={
             <>
-              <button type="button" className="btn btn-outline-secondary" onClick={() => setCreating(false)}>
+              <button type="button" className="btn btn-outline-secondary" onClick={closeForm}>
                 Batal
               </button>
               <button type="submit" form="quotation-form" className="btn btn-primary" disabled={saving}>
-                {saving ? 'Menyimpan...' : 'Simpan sebagai Draft'}
+                {saving ? 'Menyimpan...' : editingId ? 'Simpan Perubahan' : 'Simpan sebagai Draft'}
               </button>
             </>
           }
