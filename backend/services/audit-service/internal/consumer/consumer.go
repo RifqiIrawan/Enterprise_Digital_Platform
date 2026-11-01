@@ -25,6 +25,8 @@ var Topics = []string{
 	"company.department.updated",
 	"company.department.deleted",
 	"rbac.role.created",
+	"rbac.menu.updated",
+	"rbac.module.updated",
 	"rbac.role.updated",
 	"rbac.role.deleted",
 	"rbac.role.permissions_updated",

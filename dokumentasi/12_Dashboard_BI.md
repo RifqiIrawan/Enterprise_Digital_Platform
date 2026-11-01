@@ -34,6 +34,7 @@ BI layer EDP adalah **React SPA** (`frontend/web/`) yang mengkonsumsi semua serv
 | `/admin/roles/:id/permissions` | RolePermissionMatrixPage | Matrix permission per role |
 | `/admin/users` | UserRoleAssignmentPage | Assign role ke user |
 | `/admin/roles/new` | RoleCreatePage | Buat role baru |
+| `/admin/menus` | MenuManagementPage | Ubah nama, ikon, urutan, dan status aktif menu serta nama dan urutan module (khusus Super Admin; berlaku untuk semua company). Kode dan rute tidak bisa diubah; menu administrasi tidak bisa dinonaktifkan |
 | `/admin/companies` | CompanyListPage | CRUD company |
 | `/admin/branches` | BranchListPage | CRUD cabang (per company) |
 | `/admin/departments` | DepartmentListPage | CRUD departemen (per company) |

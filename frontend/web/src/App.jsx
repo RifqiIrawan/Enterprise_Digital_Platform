@@ -11,6 +11,7 @@ import ProfilePage from './pages/account/ProfilePage.jsx'
 import CompanyListPage from './pages/admin/companies/CompanyListPage.jsx'
 import BranchListPage from './pages/admin/branches/BranchListPage.jsx'
 import DepartmentListPage from './pages/admin/departments/DepartmentListPage.jsx'
+import MenuManagementPage from './pages/admin/menus/MenuManagementPage.jsx'
 import AuditLogPage from './pages/admin/audit/AuditLogPage.jsx'
 import ChartOfAccountsPage from './pages/finance/ChartOfAccountsPage.jsx'
 import JournalPage from './pages/finance/JournalPage.jsx'
@@ -112,6 +113,7 @@ function App() {
         <Route path="/admin/companies" element={<CompanyListPage />} />
         <Route path="/admin/branches" element={<BranchListPage />} />
         <Route path="/admin/departments" element={<DepartmentListPage />} />
+        <Route path="/admin/menus" element={<MenuManagementPage />} />
         <Route path="/admin/audit-logs" element={<AuditLogPage />} />
         <Route path="/finance/accounts" element={<ChartOfAccountsPage />} />
         <Route path="/finance/journal" element={<JournalPage />} />

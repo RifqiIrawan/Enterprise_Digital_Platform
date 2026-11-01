@@ -27,6 +27,8 @@ func (h *Handler) Register(mux *http.ServeMux) {
 
 	mux.HandleFunc("GET /modules", h.listModules)
 	mux.HandleFunc("GET /menus", h.listMenus)
+	mux.HandleFunc("PUT /menus/{id}", h.updateMenu)
+	mux.HandleFunc("PUT /modules/{id}", h.updateModule)
 	mux.HandleFunc("GET /menu-tree", h.menuTree)
 
 	mux.HandleFunc("GET /roles", h.listRoles)

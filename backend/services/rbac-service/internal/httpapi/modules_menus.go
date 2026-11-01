@@ -27,10 +27,17 @@ func (h *Handler) listModules(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, modules)
 }
 
+// listMenus: secara bawaan hanya menu aktif (dipakai matriks izin). Halaman
+// Manajemen Menu memakai ?include_inactive=true supaya menu yang sudah
+// dinonaktifkan masih bisa ditemukan dan diaktifkan lagi.
 func (h *Handler) listMenus(w http.ResponseWriter, r *http.Request) {
-	rows, err := h.pool.Query(r.Context(),
-		`SELECT id, module_id, parent_id, code, name, path, icon, sort_order, is_active
-		 FROM menus WHERE is_active = true ORDER BY sort_order ASC`)
+	query := `SELECT id, module_id, parent_id, code, name, path, icon, sort_order, is_active
+		 FROM menus WHERE is_active = true ORDER BY sort_order ASC`
+	if r.URL.Query().Get("include_inactive") == "true" {
+		query = `SELECT id, module_id, parent_id, code, name, path, icon, sort_order, is_active
+		 FROM menus ORDER BY sort_order ASC`
+	}
+	rows, err := h.pool.Query(r.Context(), query)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "Gagal memuat daftar menu")
 		return

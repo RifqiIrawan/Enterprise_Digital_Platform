@@ -539,8 +539,10 @@ Setiap endpoint yang dilewatkan gateway beserta izin yang dituntutnya, dihasilka
 |--------|------|------|
 | GET | `/api/rbac/access` | Internal (ditolak di gateway) |
 | GET | `/api/rbac/menu-tree` | Login saja |
-| GET | `/api/rbac/menus` | Salah satu: View `/admin/roles`, View `/admin/users` |
+| GET | `/api/rbac/menus` | Salah satu: View `/admin/roles`, View `/admin/users`, View `/admin/menus` |
+| PUT | `/api/rbac/menus/*` | Update `/admin/menus` |
 | GET | `/api/rbac/modules` | Login saja |
+| PUT | `/api/rbac/modules/*` | Update `/admin/menus` |
 | GET | `/api/rbac/roles` | Salah satu: View `/admin/roles`, View `/admin/users` |
 | POST | `/api/rbac/roles` | Create `/admin/roles` |
 | DELETE | `/api/rbac/roles/*` | Delete `/admin/roles` |

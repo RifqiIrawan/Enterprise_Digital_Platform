@@ -183,7 +183,9 @@ var Rules = []Rule{
 	// ---------- rbac-service ----------
 	{"GET", "/api/rbac/menu-tree", authenticated()},
 	{"GET", "/api/rbac/modules", authenticated()},
-	{"GET", "/api/rbac/menus", viewAny("/admin/roles", "/admin/users")},
+	{"GET", "/api/rbac/menus", viewAny("/admin/roles", "/admin/users", "/admin/menus")},
+	{"PUT", "/api/rbac/menus/*", need("/admin/menus", Update)},
+	{"PUT", "/api/rbac/modules/*", need("/admin/menus", Update)},
 	{"GET", "/api/rbac/roles", viewAny("/admin/roles", "/admin/users")},
 	{"POST", "/api/rbac/roles", need("/admin/roles", Create)},
 	{"PUT", "/api/rbac/roles/*", need("/admin/roles", Update)},
