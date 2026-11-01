@@ -10,6 +10,7 @@ import {
   PRODUCTION_DOWNTIME_SERIES,
   PRODUCTION_OEE_SERIES,
   PRODUCTION_SERIES,
+  PURCHASING_SERIES,
   QC_SERIES,
   SALES_SERIES,
   STOCK_SERIES,
@@ -55,6 +56,14 @@ function sumByMonth(rows, key) {
 // Satu daftar untuk memuat DAN menggambar: tiap dataset dimuat sendiri-sendiri,
 // jadi satu yang ditolak (mis. SDM tanpa akses /bi/hr) atau gagal hanya
 // mematikan chart-nya, bukan seluruh halaman.
+// Gold belanja berkunci supplier, bukan bulan: 10 supplier terbesar, label = nama.
+function topSuppliers(rows) {
+  return rows
+    .map((r) => ({ month: r.supplier_name || r.supplier_code, total_spend: Number(r.total_spend) }))
+    .sort((a, b) => b.total_spend - a.total_spend)
+    .slice(0, 10)
+}
+
 const DATASETS = [
   { path: 'finance-monthly', title: 'Revenue vs Expense per Bulan', hint: 'Dataset finance_monthly', series: FINANCE_SERIES, shape: (r) => toSeries(r, ['revenue', 'expense']) },
   { path: 'sales-monthly', title: 'Nilai Penjualan per Bulan', hint: 'Dataset sales_monthly', series: SALES_SERIES, shape: (r) => toSeries(r, ['sales_value']) },
@@ -68,6 +77,7 @@ const DATASETS = [
   { path: 'fleet-monthly', title: 'Pengiriman per Bulan Jadwal', hint: 'Dataset fleet_monthly (selesai vs dibatalkan, menurut scheduled_date)', series: FLEET_DELIVERY_SERIES, format: number, shape: (r) => toSeries(r, ['delivered_count', 'cancelled_count']) },
   { path: 'hr-leave-monthly', title: 'Hari Cuti Disetujui per Bulan', hint: 'Dataset hr_leave_monthly (hanya cuti APPROVED, menurut tanggal mulai)', series: HR_LEAVE_SERIES, format: (v) => `${number(v)} hari`, shape: (r) => toSeries(r, ['annual_days', 'sick_days', 'unpaid_days', 'other_days']) },
   { path: 'payroll-period', title: 'Payroll per Periode', hint: 'Dataset payroll_period (hanya run POSTED)', series: PAYROLL_SERIES, shape: (r) => toSeries(r, ['total_net', 'total_deduction']) },
+  { path: 'purchasing-supplier', title: 'Belanja per Supplier', hint: 'Dataset purchasing_supplier (hanya PO diterima/ditagih, 10 terbesar)', series: PURCHASING_SERIES, shape: topSuppliers },
 ]
 
 const ERROR_TEXT = {

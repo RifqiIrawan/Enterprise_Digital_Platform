@@ -75,6 +75,10 @@ function mockApi({ gold = {}, rec = reconcile } = {}) {
       return Promise.resolve({
         data: gold.payroll ?? [{ company_id: 'company-1', period: '2026-07', employee_count: 3, total_gross: '5000000', total_deduction: '500000', total_net: '4500000' }],
       })
+    if (url.includes('purchasing-supplier'))
+      return Promise.resolve({
+        data: gold.purchasing ?? [{ company_id: 'company-1', supplier_code: 'SUP-A', supplier_name: 'Supplier A', order_count: 2, line_count: 3, total_spend: '1750' }],
+      })
     if (url.includes('reconcile')) return Promise.resolve({ data: rec })
     return Promise.resolve({ data: [] })
   })
@@ -203,6 +207,16 @@ describe('DataLakePage', () => {
     expect(await screen.findByText('Payroll per Periode')).toBeTruthy()
     await waitFor(() =>
       expect(apiClient.get).toHaveBeenCalledWith('/api/dw/lake/gold/payroll-period', { params: { company_id: 'company-1' } })
+    )
+    expect(screen.queryAllByText(/Dataset Gold kosong/).length).toBe(0)
+  })
+
+  it('meminta Gold belanja per supplier dan menggambar chartnya', async () => {
+    mockApi()
+    render(<DataLakePage />)
+    expect(await screen.findByText('Belanja per Supplier')).toBeTruthy()
+    await waitFor(() =>
+      expect(apiClient.get).toHaveBeenCalledWith('/api/dw/lake/gold/purchasing-supplier', { params: { company_id: 'company-1' } })
     )
     expect(screen.queryAllByText(/Dataset Gold kosong/).length).toBe(0)
   })

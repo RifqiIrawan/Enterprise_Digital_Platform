@@ -54,18 +54,19 @@ func liveKeyFuncs(sources *sourcedb.Pools) map[string]datalake.LiveKeys {
 }
 
 var goldDatasets = map[string]string{
-	"finance-monthly":    datalake.GoldFinanceMonthly,
-	"sales-monthly":      datalake.GoldSalesMonthly,
-	"inventory-monthly":  datalake.GoldInventoryMonthly,
-	"downtime-monthly":   datalake.GoldDowntimeMonthly,
-	"oee-monthly":        datalake.GoldOEEMonthly,
-	"qc-monthly":         datalake.GoldQCMonthly,
-	"production-monthly": datalake.GoldProductionMonthly,
-	"ecommerce-monthly":  datalake.GoldEcommerceMonthly,
-	"ticketing-monthly":  datalake.GoldTicketingMonthly,
-	"fleet-monthly":      datalake.GoldFleetMonthly,
-	"hr-leave-monthly":   datalake.GoldHRLeaveMonthly,
-	"payroll-period":     datalake.GoldPayrollPeriod,
+	"finance-monthly":     datalake.GoldFinanceMonthly,
+	"sales-monthly":       datalake.GoldSalesMonthly,
+	"inventory-monthly":   datalake.GoldInventoryMonthly,
+	"downtime-monthly":    datalake.GoldDowntimeMonthly,
+	"oee-monthly":         datalake.GoldOEEMonthly,
+	"qc-monthly":          datalake.GoldQCMonthly,
+	"production-monthly":  datalake.GoldProductionMonthly,
+	"ecommerce-monthly":   datalake.GoldEcommerceMonthly,
+	"ticketing-monthly":   datalake.GoldTicketingMonthly,
+	"fleet-monthly":       datalake.GoldFleetMonthly,
+	"hr-leave-monthly":    datalake.GoldHRLeaveMonthly,
+	"payroll-period":      datalake.GoldPayrollPeriod,
+	"purchasing-supplier": datalake.GoldPurchasingSupplier,
 }
 
 // lakeGold mengembalikan satu dataset Gold untuk SATU company. company_id

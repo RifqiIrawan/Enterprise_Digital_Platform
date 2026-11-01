@@ -883,3 +883,65 @@ func TestGold_PayrollAgreesWithClickHouse(t *testing.T) {
 		t.Errorf("Sep attendance = %v, want nil (tanpa hari kerja)", *got[1].AttendancePct)
 	}
 }
+
+// TestGold_PurchasingSupplierAgreesWithClickHouse: hanya PO RECEIVED/INVOICED,
+// PO unik (satu PO, banyak baris), dan PO yang berubah status sesudah ditulis.
+func TestGold_PurchasingSupplierAgreesWithClickHouse(t *testing.T) {
+	ctx := context.Background()
+	lake := testLake(t)
+	companyID := uuid.New()
+	v1, v2 := time.Now().Add(-time.Hour), time.Now()
+	poA, poB := uuid.New(), uuid.New()
+
+	pending := purchasingRow(companyID, poB, "SUP-B", "CONFIRMED", 900, t)
+	received := pending
+	received.OrderStatus = "RECEIVED" // diterima sesudah versi 1
+	batches := []struct {
+		rows []ch.PurchasingOrderLineRow
+		at   time.Time
+	}{
+		{[]ch.PurchasingOrderLineRow{pending}, v1},
+		{[]ch.PurchasingOrderLineRow{
+			received,
+			purchasingRow(companyID, poA, "SUP-A", "RECEIVED", 1000, t),
+			purchasingRow(companyID, poA, "SUP-A", "RECEIVED", 500, t), // PO yang sama
+			purchasingRow(companyID, uuid.New(), "SUP-A", "INVOICED", 250, t),
+			purchasingRow(companyID, uuid.New(), "SUP-A", "DRAFT", 9999, t),
+			purchasingRow(uuid.New(), uuid.New(), "SUP-A", "RECEIVED", 777, t),
+		}, v2},
+	}
+	for _, b := range batches {
+		if err := chClient.InsertPurchasingOrderLines(ctx, b.rows, b.at); err != nil {
+			t.Fatal(err)
+		}
+		if err := lake.WriteJSONLines(ctx, purchasingSourceTable, b.rows, b.at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, e := range lake.BuildAll(ctx, nil, true).Errors {
+		t.Errorf("BuildAll: %s", e)
+	}
+
+	want, err := chClient.PurchasingSupplierSummary(ctx, companyID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := readGold[datalake.PurchasingSupplierRow](t, lake, datalake.GoldPurchasingSupplier, companyID)
+	if len(want) != 2 || len(got) != 2 {
+		t.Fatalf("suppliers: clickhouse=%d gold=%d, want 2 each", len(want), len(got))
+	}
+	byCode := map[string]datalake.PurchasingSupplierRow{}
+	for _, g := range got {
+		byCode[g.SupplierCode] = g
+	}
+	for _, w := range want {
+		g, ok := byCode[w.SupplierCode]
+		if !ok || uint64(g.OrderCount) != w.OrderCount || uint64(g.LineCount) != w.LineCount || !g.TotalSpend.Equal(w.TotalSpend) {
+			t.Errorf("%s: gold %+v != clickhouse %+v", w.SupplierCode, g, w)
+		}
+	}
+	// SUP-A: dua PO (A dengan 2 baris + satu INVOICED), 1750; DRAFT tidak ikut.
+	if a := byCode["SUP-A"]; a.OrderCount != 2 || a.LineCount != 3 || !a.TotalSpend.Equal(decimal.NewFromInt(1750)) {
+		t.Errorf("SUP-A = %d order / %d baris / %s, want 2 / 3 / 1750", a.OrderCount, a.LineCount, a.TotalSpend)
+	}
+}

@@ -40,6 +40,7 @@ const (
 	GoldFleetMonthly      = "fleet_monthly"
 	GoldHRLeaveMonthly    = "hr_leave_monthly"
 	GoldPayrollPeriod     = "payroll_period"
+	GoldPurchasingSupplier = "purchasing_supplier"
 )
 
 type InventoryMonthlyRow struct {
@@ -139,6 +140,10 @@ func (c *Client) BuildGold(ctx context.Context) ([]GoldStats, error) {
 	if err != nil {
 		return nil, err
 	}
+	purch, err := c.buildPurchasingSupplier(ctx)
+	if err != nil {
+		return nil, err
+	}
 	return []GoldStats{
 		{Dataset: GoldFinanceMonthly, Rows: fin},
 		{Dataset: GoldSalesMonthly, Rows: sales},
@@ -152,6 +157,7 @@ func (c *Client) BuildGold(ctx context.Context) ([]GoldStats, error) {
 		{Dataset: GoldFleetMonthly, Rows: fleet},
 		{Dataset: GoldHRLeaveMonthly, Rows: leave},
 		{Dataset: GoldPayrollPeriod, Rows: payroll},
+		{Dataset: GoldPurchasingSupplier, Rows: purch},
 	}, nil
 }
 
@@ -1022,4 +1028,73 @@ func (c *Client) buildPayrollPeriod(ctx context.Context) (int, error) {
 		buf.WriteByte('\n')
 	}
 	return len(keys), c.put(ctx, goldKey(GoldPayrollPeriod), buf.Bytes())
+}
+
+// PurchasingSupplierRow: belanja per supplier (bukan per bulan), hanya PO yang
+// sudah RECEIVED/INVOICED -- DRAFT/CONFIRMED baru rencana. order_count dihitung
+// atas PO unik: satu PO dengan banyak baris tetap satu order.
+type PurchasingSupplierRow struct {
+	CompanyID    string          `json:"company_id"`
+	SupplierCode string          `json:"supplier_code"`
+	SupplierName string          `json:"supplier_name"`
+	OrderCount   int             `json:"order_count"`
+	LineCount    int             `json:"line_count"`
+	TotalSpend   decimal.Decimal `json:"total_spend"`
+}
+
+func (c *Client) buildPurchasingSupplier(ctx context.Context) (int, error) {
+	type key struct{ company, supplier string }
+	agg := map[key]*PurchasingSupplierRow{}
+	orders := map[key]map[string]struct{}{}
+	err := c.EachSilver(ctx, "purchasing_order_lines", func(l []byte) error {
+		var r struct {
+			CompanyID       string
+			PurchaseOrderID string
+			OrderStatus     string
+			SupplierCode    string
+			SupplierName    string
+			Amount          float64
+		}
+		if err := json.Unmarshal(l, &r); err != nil {
+			return fmt.Errorf("gold purchasing: baris Silver rusak: %w", err)
+		}
+		if r.OrderStatus != "RECEIVED" && r.OrderStatus != "INVOICED" {
+			return nil
+		}
+		k := key{r.CompanyID, r.SupplierCode}
+		row := agg[k]
+		if row == nil {
+			row = &PurchasingSupplierRow{CompanyID: r.CompanyID, SupplierCode: r.SupplierCode, SupplierName: r.SupplierName}
+			agg[k] = row
+			orders[k] = map[string]struct{}{}
+		}
+		orders[k][r.PurchaseOrderID] = struct{}{}
+		row.LineCount++
+		row.TotalSpend = row.TotalSpend.Add(decimal.NewFromFloat(r.Amount))
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
+
+	keys := make([]key, 0, len(agg))
+	for k := range agg {
+		keys = append(keys, k)
+	}
+	sort.Slice(keys, func(i, j int) bool {
+		if keys[i].company != keys[j].company {
+			return keys[i].company < keys[j].company
+		}
+		return keys[i].supplier < keys[j].supplier
+	})
+	var buf bytes.Buffer
+	for _, k := range keys {
+		row := agg[k]
+		row.OrderCount = len(orders[k])
+		row.TotalSpend = row.TotalSpend.Round(2)
+		b, _ := json.Marshal(row)
+		buf.Write(b)
+		buf.WriteByte('\n')
+	}
+	return len(keys), c.put(ctx, goldKey(GoldPurchasingSupplier), buf.Bytes())
 }

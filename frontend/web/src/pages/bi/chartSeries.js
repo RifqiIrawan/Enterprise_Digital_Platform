@@ -112,6 +112,8 @@ export const ASSET_MAINTENANCE_SERIES = [
   { key: 'cancelled_count', label: 'Dibatalkan', color: 'var(--bs-secondary)' },
 ]
 
+export const PURCHASING_SERIES = [{ key: 'total_spend', label: 'Belanja', color: 'var(--bs-primary)' }]
+
 export const ECOMMERCE_SERIES = [{ key: 'revenue', label: 'Penjualan', color: 'var(--bs-primary)' }]
 
 export const FLEET_DELIVERY_SERIES = [
