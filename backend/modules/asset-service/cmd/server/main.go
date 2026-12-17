@@ -39,6 +39,7 @@ func main() {
 	}
 
 	events := eventbus.NewPublisher(cfg.KafkaBrokers)
+	events.EnableOutbox(pool)
 	defer events.Close()
 
 	finance := financeclient.New(cfg.FinanceServiceURL)

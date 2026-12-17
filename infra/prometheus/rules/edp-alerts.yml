@@ -191,9 +191,11 @@ groups:
   - name: edp-eventbus
     rules:
       - alert: EventBusPublishFailures
-        # Publish ke Kafka sengaja best-effort: request HTTP tidak gagal bila
-        # Kafka mati. Harganya jejak audit (dan event ke dw-service) yang hilang
-        # tanpa suara -- alert ini yang membuatnya terlihat.
+        # Event disimpan dulu di tabel event_outbox tiap service lalu dikirim
+        # ke Kafka oleh relay dengan percobaan ulang, jadi Kafka yang mati TIDAK
+        # menghilangkan event. Yang terjadi: audit-service dan dw-service
+        # tertinggal sampai Kafka pulih. Angka ini menghitung percobaan kirim
+        # yang gagal.
         expr: sum by (job, topic) (increase(eventbus_publish_failures_total[10m])) > 0
         for: 5m
         labels:
@@ -201,7 +203,7 @@ groups:
         annotations:
           summary: "{{ $labels.job }}: event {{ $labels.topic }} gagal dikirim ke Kafka"
           description: >-
-            {{ $value }} event dalam 10 menit terakhir tidak sampai ke Kafka dan
-            TIDAK dikirim ulang (audit-service dan dw-service tidak
-            menerimanya). Periksa kesehatan Kafka; event yang sudah hilang
-            tidak bisa dipulihkan dari sini.
+            {{ $value }} percobaan kirim gagal dalam 10 menit terakhir. Event
+            menunggu di event_outbox (kolom attempts/last_error) dan dikirim
+            ulang otomatis; periksa kesehatan Kafka. Hitung yang menunggu:
+            SELECT count(*) FROM event_outbox WHERE sent_at IS NULL.

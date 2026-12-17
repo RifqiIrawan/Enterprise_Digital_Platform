@@ -47,6 +47,7 @@ func main() {
 	}
 
 	events := eventbus.NewPublisher(cfg.KafkaBrokers)
+	events.EnableOutbox(pool)
 	defer events.Close()
 
 	handler := httpapi.NewHandler(pool, events, cfg.JWTSecret, accessTTL, refreshTTL)

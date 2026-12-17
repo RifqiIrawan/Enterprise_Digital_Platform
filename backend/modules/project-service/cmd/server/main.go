@@ -40,6 +40,7 @@ func main() {
 	}
 
 	events := eventbus.NewPublisher(cfg.KafkaBrokers)
+	events.EnableOutbox(pool)
 	defer events.Close()
 
 	hr := hrclient.New(cfg.HRServiceURL)

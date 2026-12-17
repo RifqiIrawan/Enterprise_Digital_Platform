@@ -295,3 +295,20 @@ dari 4 opsi awal.
 
 Akun demo di halaman login (build Docker frontend) mati secara default; untuk
 dev lokal isi `VITE_SHOW_DEMO_LOGIN=true` di `infra/.env` lalu build ulang image frontend.
+
+### Event outbox (Kafka tidak lagi menghilangkan event)
+
+Tiap service yang mengirim event (17 buah) menulis event ke tabel `event_outbox`
+di database-nya sendiri (dibuat otomatis saat start), lalu relay latar belakang
+mengirimnya ke Kafka dengan percobaan ulang dan backoff sampai 1 menit. Baris
+yang sudah terkirim dihapus setelah 7 hari. Pengiriman at-least-once: konsumen
+bisa menerima event yang sama dua kali.
+
+Batas yang masih ada: baris outbox ditulis SETELAH transaksi bisnis commit,
+bukan di dalamnya, jadi service yang crash tepat di antara keduanya tetap
+kehilangan event itu. Antrean yang menunggu:
+`SELECT count(*) FROM event_outbox WHERE sent_at IS NULL;`. Saat Kafka hidup
+lagi, antrean lama ikut terkirim, termasuk di dev. `eventbus.go` adalah salinan
+identik di 17 service (konvensi repo: tanpa import antar modul); ubah satu,
+salin ke semuanya.
+

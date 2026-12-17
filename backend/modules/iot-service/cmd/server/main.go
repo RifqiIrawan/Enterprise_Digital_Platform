@@ -42,6 +42,7 @@ func main() {
 	}
 
 	events := eventbus.NewPublisher(cfg.KafkaBrokers)
+	events.EnableOutbox(pool)
 	defer events.Close()
 
 	// Mosquitto adalah infra tambahan (bukan dependency inti seperti

@@ -39,6 +39,7 @@ func main() {
 	}
 
 	events := eventbus.NewPublisher(cfg.KafkaBrokers)
+	events.EnableOutbox(pool)
 	defer events.Close()
 
 	warehouse := warehouseclient.New(cfg.WarehouseServiceURL)
