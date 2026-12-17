@@ -198,7 +198,7 @@ var oneJournalPerReference = map[string]bool{"ASSET_DEPRECIATION": true, "ASSET_
 func (h *Handler) existingReferenceEntry(r *http.Request, companyID, refType, refID string) (string, bool) {
 	var id string
 	err := h.pool.QueryRow(r.Context(),
-		`SELECT id FROM journal_entries WHERE company_id = $1 AND reference_type = $2 AND reference_id = $3 ORDER BY created_at LIMIT 1`,
+		`SELECT id FROM journal_entries WHERE company_id = $1 AND reference_type = $2 AND reference_id = $3 AND NOT superseded_duplicate ORDER BY created_at LIMIT 1`,
 		companyID, refType, refID).Scan(&id)
 	return id, err == nil
 }
