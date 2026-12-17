@@ -31,6 +31,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /assets", h.listAssets)
 	mux.HandleFunc("POST /assets", h.createAsset)
 	mux.HandleFunc("PUT /assets/{id}", h.updateAsset)
+	mux.HandleFunc("POST /assets/{id}/dispose", h.disposeAsset)
 
 	mux.HandleFunc("GET /maintenance-schedules", h.listMaintenanceSchedules)
 	mux.HandleFunc("POST /maintenance-schedules", h.createMaintenanceSchedule)

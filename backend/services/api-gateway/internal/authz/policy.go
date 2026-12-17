@@ -372,6 +372,7 @@ var Rules = []Rule{
 	{"GET", "/api/asset/assets", viewAny("/asset/register", "/asset/maintenance", "/asset/calibration", "/asset/depreciation")},
 	{"POST", "/api/asset/assets", need("/asset/register", Create)},
 	{"PUT", "/api/asset/assets/*", need("/asset/register", Update)},
+	{"POST", "/api/asset/assets/*/dispose", need("/asset/register", Approve)},
 	{"GET", "/api/asset/maintenance-schedules", need("/asset/maintenance", View)},
 	{"POST", "/api/asset/maintenance-schedules", need("/asset/maintenance", Create)},
 	{"POST", "/api/asset/maintenance-schedules/*/complete", need("/asset/maintenance", Update)},
