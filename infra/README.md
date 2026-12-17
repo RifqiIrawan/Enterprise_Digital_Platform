@@ -290,3 +290,8 @@ Kubernetes (Kustomize, `base/` + `overlays/dev` lengkap & teruji, `staging`/`pro
 kerangka tipis) SELESAI. CI/CD belum dikerjakan (butuh git remote dulu supaya
 bisa diverifikasi jalan) — satu-satunya item production-readiness yang tersisa
 dari 4 opsi awal.
+
+### Akun demo di halaman login
+
+Akun demo di halaman login (build Docker frontend) mati secara default; untuk
+dev lokal isi `VITE_SHOW_DEMO_LOGIN=true` di `infra/.env` lalu build ulang image frontend.

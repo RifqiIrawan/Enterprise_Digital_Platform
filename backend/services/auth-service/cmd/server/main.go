@@ -59,7 +59,7 @@ func main() {
 	topHandler = otelhttp.NewHandler(topHandler, "auth-service")
 
 	log.Printf("auth-service listening on :%s", cfg.Port)
-	if err := http.ListenAndServe(":"+cfg.Port, topHandler); err != nil {
+	if err := (&http.Server{Addr: ":" + cfg.Port, Handler: topHandler, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}).ListenAndServe(); err != nil {
 		log.Fatal(err)
 	}
 }

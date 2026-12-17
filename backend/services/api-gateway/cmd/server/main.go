@@ -4,6 +4,7 @@ import (
 	"context"
 	"log"
 	"net/http"
+	"time"
 
 	"github.com/enterprise-digital-platform/api-gateway/internal/config"
 	"github.com/enterprise-digital-platform/api-gateway/internal/gateway"
@@ -23,7 +24,7 @@ func main() {
 	handler := otelhttp.NewHandler(gateway.New(cfg), "api-gateway")
 
 	log.Printf("api-gateway listening on :%s", cfg.Port)
-	if err := http.ListenAndServe(":"+cfg.Port, handler); err != nil {
+	if err := (&http.Server{Addr: ":" + cfg.Port, Handler: handler, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}).ListenAndServe(); err != nil {
 		log.Fatal(err)
 	}
 }

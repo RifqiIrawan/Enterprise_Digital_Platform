@@ -28,10 +28,11 @@ type Handler struct {
 	jwtSecret       string
 	accessTokenTTL  time.Duration
 	refreshTokenTTL time.Duration
+	limiter         *loginLimiter
 }
 
 func NewHandler(pool *pgxpool.Pool, events *eventbus.Publisher, jwtSecret string, accessTTL, refreshTTL time.Duration) *Handler {
-	return &Handler{pool: pool, events: events, jwtSecret: jwtSecret, accessTokenTTL: accessTTL, refreshTokenTTL: refreshTTL}
+	return &Handler{pool: pool, events: events, jwtSecret: jwtSecret, accessTokenTTL: accessTTL, refreshTokenTTL: refreshTTL, limiter: newLoginLimiter()}
 }
 
 func (h *Handler) Register(mux *http.ServeMux) {
@@ -91,6 +92,11 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if h.limiter.blocked(req.Email, time.Now()) {
+		writeError(w, http.StatusTooManyRequests, "Terlalu banyak percobaan login gagal. Coba lagi beberapa menit lagi.")
+		return
+	}
+
 	ctx := r.Context()
 	var u model.User
 	err := h.pool.QueryRow(ctx,
@@ -98,6 +104,10 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 		 FROM users WHERE email = $1`, req.Email,
 	).Scan(&u.ID, &u.Email, &u.Username, &u.PasswordHash, &u.FullName, &u.Phone, &u.IsSuperAdmin, &u.Status, &u.MustChangePassword, &u.LastLoginAt, &u.CreatedAt, &u.UpdatedAt)
 	if err == pgx.ErrNoRows {
+		// Tetap jalankan bcrypt supaya waktu jawabnya tidak membedakan email
+		// terdaftar dari yang tidak.
+		_ = bcrypt.CompareHashAndPassword(dummyHash, []byte(req.Password))
+		h.limiter.fail(req.Email, time.Now())
 		writeError(w, http.StatusUnauthorized, "Email atau password salah")
 		return
 	} else if err != nil {
@@ -105,15 +115,19 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Password diperiksa SEBELUM status: akun nonaktif dengan password salah
+	// dijawab sama seperti password salah biasa, jadi status akun tidak bocor
+	// ke orang yang belum membuktikan dirinya.
+	if err := bcrypt.CompareHashAndPassword([]byte(u.PasswordHash), []byte(req.Password)); err != nil {
+		h.limiter.fail(req.Email, time.Now())
+		writeError(w, http.StatusUnauthorized, "Email atau password salah")
+		return
+	}
 	if u.Status != "active" {
 		writeError(w, http.StatusForbidden, "Akun tidak aktif")
 		return
 	}
-
-	if err := bcrypt.CompareHashAndPassword([]byte(u.PasswordHash), []byte(req.Password)); err != nil {
-		writeError(w, http.StatusUnauthorized, "Email atau password salah")
-		return
-	}
+	h.limiter.reset(req.Email)
 
 	accessToken, err := jwtutil.IssueAccessToken(h.jwtSecret, u.ID, u.Email, u.FullName, u.IsSuperAdmin, h.accessTokenTTL)
 	if err != nil {

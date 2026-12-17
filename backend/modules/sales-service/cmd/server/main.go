@@ -4,6 +4,7 @@ import (
 	"context"
 	"log"
 	"net/http"
+	"time"
 
 	"github.com/enterprise-digital-platform/sales-service/internal/config"
 	"github.com/enterprise-digital-platform/sales-service/internal/eventbus"
@@ -54,7 +55,7 @@ func main() {
 	topHandler = otelhttp.NewHandler(topHandler, "sales-service")
 
 	log.Printf("sales-service listening on :%s", cfg.Port)
-	if err := http.ListenAndServe(":"+cfg.Port, topHandler); err != nil {
+	if err := (&http.Server{Addr: ":" + cfg.Port, Handler: topHandler, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}).ListenAndServe(); err != nil {
 		log.Fatal(err)
 	}
 }

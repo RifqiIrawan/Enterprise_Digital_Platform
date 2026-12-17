@@ -5,6 +5,7 @@ import (
 	"log"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/enterprise-digital-platform/rag-service/internal/config"
 	"github.com/enterprise-digital-platform/rag-service/internal/httpapi"
@@ -66,7 +67,7 @@ func main() {
 	topHandler = otelhttp.NewHandler(topHandler, "rag-service")
 
 	log.Printf("rag-service listening on :%s (korpus: %s)", cfg.Port, cfg.CorpusDir)
-	if err := http.ListenAndServe(":"+cfg.Port, topHandler); err != nil {
+	if err := (&http.Server{Addr: ":" + cfg.Port, Handler: topHandler, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}).ListenAndServe(); err != nil {
 		log.Fatal(err)
 	}
 }
