@@ -390,6 +390,8 @@ var Rules = []Rule{
 	{"POST", "/api/asset/calibrations", need("/asset/calibration", Create)},
 	{"POST", "/api/asset/calibrations/*/complete", need("/asset/calibration", Update)},
 	{"POST", "/api/asset/calibrations/*/cancel", need("/asset/calibration", Update)},
+	{"PUT", "/api/asset/calibrations/*/certificate", need("/asset/calibration", Update)},
+	{"GET", "/api/asset/calibrations/*/certificate", need("/asset/calibration", View)},
 
 	// ---------- ai-bi-service ----------
 	// Ringkasan lintas modul menyuplai halaman BI Dashboards DAN keenam

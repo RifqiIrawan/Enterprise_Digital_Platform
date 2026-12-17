@@ -135,6 +135,39 @@ function CalibrationPage() {
     }
   }
 
+  // Berkas diunduh lewat apiClient (bukan <a href>) karena endpoint butuh header
+  // Authorization; hasilnya blob lalu dipicu sebagai unduhan.
+  async function handleDownloadCertificate(c) {
+    try {
+      const { data } = await apiClient.get(`/api/asset/calibrations/${c.id}/certificate`, { responseType: 'blob' })
+      const url = URL.createObjectURL(data)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = c.certificate_file_name
+      a.click()
+      URL.revokeObjectURL(url)
+    } catch {
+      setError('Gagal mengunduh sertifikat.')
+    }
+  }
+
+  async function handleUploadCertificate(c, file) {
+    if (!file) return
+    setActingId(c.id)
+    setError('')
+    try {
+      await apiClient.put(`/api/asset/calibrations/${c.id}/certificate`, file, {
+        params: { filename: file.name },
+        headers: { 'Content-Type': 'application/octet-stream' },
+      })
+      loadCalibrations(companyId, branchId)
+    } catch (err) {
+      setError(err.response?.data?.error ?? 'Gagal mengunggah sertifikat')
+    } finally {
+      setActingId(null)
+    }
+  }
+
   const columns = [
     { key: 'asset_id', label: 'Aset', render: (c) => assetName(c.asset_id), sortValue: (c) => assetName(c.asset_id) },
     {
@@ -173,6 +206,30 @@ function CalibrationPage() {
       className: 'text-end',
       cellClassName: 'text-end',
       render: (c) =>
+        c.status === 'COMPLETED' ? (
+          <div className="d-flex gap-1 justify-content-end">
+            {c.certificate_file_name && (
+              <button type="button" className="btn btn-sm btn-outline-secondary" title={c.certificate_file_name} onClick={() => handleDownloadCertificate(c)}>
+                <i className="bi bi-download me-1" />
+                Sertifikat
+              </button>
+            )}
+            {can('update') && (
+              <label className={`btn btn-sm btn-outline-primary mb-0${actingId === c.id ? ' disabled' : ''}`}>
+                {c.certificate_file_name ? 'Ganti' : 'Unggah sertifikat'}
+                <input
+                  type="file"
+                  hidden
+                  accept="application/pdf,image/png,image/jpeg"
+                  onChange={(e) => {
+                    handleUploadCertificate(c, e.target.files[0])
+                    e.target.value = ''
+                  }}
+                />
+              </label>
+            )}
+          </div>
+        ) : (
         c.status === 'SCHEDULED' && (
           <div className="d-flex gap-1 justify-content-end">
             {can('update') && (
@@ -186,7 +243,7 @@ function CalibrationPage() {
               </button>
             )}
           </div>
-        ),
+        )),
     },
   ]
 

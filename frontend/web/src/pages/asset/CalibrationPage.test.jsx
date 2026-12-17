@@ -108,3 +108,23 @@ describe('CalibrationPage', () => {
     expect(screen.getByText('Lolos')).toBeTruthy()
   })
 })
+
+describe('CalibrationPage — sertifikat', () => {
+  const done = { id: 'cal-done', asset_id: 'asset-1', scheduled_date: '2020-02-05', performed_date: '2020-02-06', result: 'PASS', status: 'COMPLETED', notes: '' }
+
+  it('menampilkan unduh bila ada lampiran dan unggah hanya untuk hak update', async () => {
+    mockApi(permissionRow({ can_view: true, can_update: true }), [{ ...done, certificate_file_name: 'sertifikat.pdf' }])
+    renderPage()
+    expect(await screen.findByRole('button', { name: /Sertifikat/ })).toBeTruthy()
+    expect(screen.getByText('Ganti')).toBeTruthy()
+  })
+
+  it('tanpa hak update tidak ada tombol unggah', async () => {
+    mockApi(permissionRow({ can_view: true }), [done])
+    renderPage()
+    await screen.findByText('AST-001', { exact: false }).catch(() => {})
+    await waitFor(() => expect(screen.queryByText('Unggah sertifikat')).toBeNull())
+    expect(screen.queryByRole('button', { name: /Sertifikat/ })).toBeNull()
+  })
+})
+

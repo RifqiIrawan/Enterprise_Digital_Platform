@@ -70,19 +70,21 @@ type DepreciationEntry struct {
 }
 
 type Calibration struct {
-	ID                string     `json:"id" db:"id"`
-	CompanyID         string     `json:"company_id" db:"company_id"`
-	BranchID          *string    `json:"branch_id" db:"branch_id"`
-	AssetID           string     `json:"asset_id" db:"asset_id"`
-	ScheduledDate     time.Time  `json:"scheduled_date" db:"scheduled_date"`
-	PerformedDate     *time.Time `json:"performed_date" db:"performed_date"`
-	IntervalMonths    *int       `json:"interval_months" db:"interval_months"`
-	NextDueDate       *time.Time `json:"next_due_date" db:"next_due_date"`
-	Result            *string    `json:"result" db:"result"`
-	CertificateNumber *string    `json:"certificate_number" db:"certificate_number"`
-	PerformedBy       *string    `json:"performed_by" db:"performed_by"`
-	Status            string     `json:"status" db:"status"`
-	Notes             string     `json:"notes" db:"notes"`
-	CreatedAt         time.Time  `json:"created_at" db:"created_at"`
-	UpdatedAt         time.Time  `json:"updated_at" db:"updated_at"`
+	// Nama berkas lampiran sertifikat; nil = belum ada lampiran.
+	CertificateFileName *string    `json:"certificate_file_name" db:"certificate_file_name"`
+	ID                  string     `json:"id" db:"id"`
+	CompanyID           string     `json:"company_id" db:"company_id"`
+	BranchID            *string    `json:"branch_id" db:"branch_id"`
+	AssetID             string     `json:"asset_id" db:"asset_id"`
+	ScheduledDate       time.Time  `json:"scheduled_date" db:"scheduled_date"`
+	PerformedDate       *time.Time `json:"performed_date" db:"performed_date"`
+	IntervalMonths      *int       `json:"interval_months" db:"interval_months"`
+	NextDueDate         *time.Time `json:"next_due_date" db:"next_due_date"`
+	Result              *string    `json:"result" db:"result"`
+	CertificateNumber   *string    `json:"certificate_number" db:"certificate_number"`
+	PerformedBy         *string    `json:"performed_by" db:"performed_by"`
+	Status              string     `json:"status" db:"status"`
+	Notes               string     `json:"notes" db:"notes"`
+	CreatedAt           time.Time  `json:"created_at" db:"created_at"`
+	UpdatedAt           time.Time  `json:"updated_at" db:"updated_at"`
 }

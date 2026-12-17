@@ -50,6 +50,8 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /calibrations", h.createCalibration)
 	mux.HandleFunc("POST /calibrations/{id}/complete", h.completeCalibration)
 	mux.HandleFunc("POST /calibrations/{id}/cancel", h.cancelCalibration)
+	mux.HandleFunc("PUT /calibrations/{id}/certificate", h.uploadCalibrationCertificate)
+	mux.HandleFunc("GET /calibrations/{id}/certificate", h.downloadCalibrationCertificate)
 }
 
 func (h *Handler) health(w http.ResponseWriter, r *http.Request) {

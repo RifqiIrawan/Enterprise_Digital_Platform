@@ -247,6 +247,8 @@ Setiap endpoint yang dilewatkan gateway beserta izin yang dituntutnya, dihasilka
 | GET | `/api/asset/calibrations` | View `/asset/calibration` |
 | POST | `/api/asset/calibrations` | Create `/asset/calibration` |
 | POST | `/api/asset/calibrations/*/cancel` | Update `/asset/calibration` |
+| GET | `/api/asset/calibrations/*/certificate` | View `/asset/calibration` |
+| PUT | `/api/asset/calibrations/*/certificate` | Update `/asset/calibration` |
 | POST | `/api/asset/calibrations/*/complete` | Update `/asset/calibration` |
 | GET | `/api/asset/depreciation-runs` | View `/asset/depreciation` |
 | POST | `/api/asset/depreciation-runs` | Create `/asset/depreciation` |

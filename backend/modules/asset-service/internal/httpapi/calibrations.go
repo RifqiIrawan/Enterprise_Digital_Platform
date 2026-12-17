@@ -12,13 +12,13 @@ import (
 	"github.com/enterprise-digital-platform/asset-service/internal/model"
 )
 
-const calibrationColumns = `id, company_id, branch_id, asset_id, scheduled_date, performed_date, interval_months, next_due_date, result, certificate_number, performed_by, status, notes, created_at, updated_at`
+const calibrationColumns = `id, company_id, branch_id, asset_id, scheduled_date, performed_date, interval_months, next_due_date, result, certificate_number, performed_by, status, notes, created_at, updated_at, certificate_file_name`
 
 var calibrationResults = map[string]bool{"PASS": true, "FAIL": true, "ADJUSTED": true}
 
 func scanCalibration(row pgx.Row, c *model.Calibration) error {
 	return row.Scan(&c.ID, &c.CompanyID, &c.BranchID, &c.AssetID, &c.ScheduledDate, &c.PerformedDate, &c.IntervalMonths,
-		&c.NextDueDate, &c.Result, &c.CertificateNumber, &c.PerformedBy, &c.Status, &c.Notes, &c.CreatedAt, &c.UpdatedAt)
+		&c.NextDueDate, &c.Result, &c.CertificateNumber, &c.PerformedBy, &c.Status, &c.Notes, &c.CreatedAt, &c.UpdatedAt, &c.CertificateFileName)
 }
 
 func (h *Handler) listCalibrations(w http.ResponseWriter, r *http.Request) {
