@@ -118,6 +118,8 @@ $env:PGPASSWORD = "platform"
 ```
 
 `backups/` ada di `.gitignore`; dump berisi data sungguhan.
+Salinan kedua: `./scripts/backup-postgres.ps1 -OffsiteDir E:\edp-backups`
+(diverifikasi sha256). Jadwal harian: `./scripts/register-backup-task.ps1 -OffsiteDir E:\edp-backups`.
 
 ### Alerting (Fase 11)
 

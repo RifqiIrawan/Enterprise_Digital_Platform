@@ -123,12 +123,19 @@ sinkron ulang.
 
 ## Yang belum ada (jujur disebut)
 
-- **Penyimpanan offsite.** Backup sekarang mendarat di disk yang sama dengan
-  databasenya. Satu disk mati = keduanya hilang. Ini kelemahan terbesar yang
-  tersisa; perbaikannya (salin ke MinIO/S3 atau disk lain) belum dikerjakan.
+- **Penyimpanan offsite: tersedia, belum dipakai.** `backup-postgres.ps1
+  -OffsiteDir <folder>` menyalin hasil backup ke lokasi kedua (share, drive
+  eksternal, folder yang disinkronkan cloud) dan mencocokkan sha256 tiap berkas;
+  salinan yang tidak cocok = skrip gagal. Diuji lokal ke folder lain. Yang
+  tetap harus diputuskan orangnya: lokasi sungguhan (tanpa `-OffsiteDir`
+  backup tetap hanya di disk yang sama). Belum ada unggahan langsung ke S3/MinIO.
 - **Enkripsi.** Dump disimpan apa adanya. Berisi data pegawai & keuangan.
-- **Penjadwalan.** Belum ada Task Scheduler/cron; skripnya masih dijalankan
-  manual, jadi RPO-nya belum punya angka pasti.
+- **Penjadwalan: skrip tersedia, belum terdaftar di mesin ini.**
+  `scripts/register-backup-task.ps1 -OffsiteDir <folder>` mendaftarkan tugas
+  harian (default 02:00, dijalankan ulang bila terlewat). Password Postgres
+  dibaca dari `%APPDATA%\postgresql\pgpass.conf`, bukan disimpan di tugas.
+  Tugas hanya jalan saat pengguna masuk; untuk server tanpa login, pakai akun
+  layanan. Sampai didaftarkan, RPO tetap belum punya angka pasti.
 - **Uji pemulihan otomatis.** Latihan di atas dikerjakan manual; idealnya
   dijalankan berkala oleh mesin yang juga memeriksa hasil bandingannya.
 - **Backup ClickHouse/MinIO tetap tidak direncanakan** — pembangunan ulangnya

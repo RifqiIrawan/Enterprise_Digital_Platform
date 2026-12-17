@@ -29,6 +29,13 @@
 .PARAMETER KeepDays
     Hapus folder backup yang lebih tua dari sekian hari. Default 7.
 
+.PARAMETER OffsiteDir
+    Folder tujuan salinan kedua (share jaringan, drive eksternal, atau folder yang
+    disinkronkan ke cloud). Setelah dump selesai, folder backup disalin ke sana
+    dan SETIAP berkas dicocokkan sha256-nya dengan sumber; salinan yang tidak
+    cocok membuat skrip GAGAL. Retensi (KeepDays) berlaku juga di sana. Kosong =
+    tidak ada salinan offsite (perilaku lama).
+
 .EXAMPLE
     $env:PGPASSWORD = "platform"
     ./backup-postgres.ps1
@@ -41,6 +48,7 @@
 param(
     [string]$OutputRoot = (Join-Path $PSScriptRoot "..\..\backups"),
     [int]$KeepDays = 7,
+    [string]$OffsiteDir = "",
     [string]$PgHost = "localhost",
     [int]$PgPort = 5432,
     [string]$PgUser = "platform"
@@ -48,8 +56,11 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-if (-not $env:PGPASSWORD) {
-    Write-Error "PGPASSWORD belum diisi. Contoh: `$env:PGPASSWORD = 'platform'"
+# Tugas terjadwal tidak punya sesi tempat PGPASSWORD diketik; libpq membaca
+# %APPDATA%\postgresql\pgpass.conf sendiri, jadi berkas itu juga diterima.
+$pgpassFile = Join-Path $env:APPDATA "postgresql\pgpass.conf"
+if (-not $env:PGPASSWORD -and -not (Test-Path $pgpassFile)) {
+    Write-Error "PGPASSWORD belum diisi dan $pgpassFile tidak ada. Contoh: `$env:PGPASSWORD = 'platform'"
     exit 1
 }
 
@@ -135,6 +146,34 @@ if ($KeepDays -gt 0 -and (Test-Path $OutputRoot)) {
             Write-Host "  hapus backup lama: $($_.Name)"
             Remove-Item -Recurse -Force $_.FullName
         }
+}
+
+# Salinan offsite: dicocokkan per berkas. Menyalin tanpa memeriksa hanya
+# memindahkan masalah -- share yang penuh atau terputus di tengah jalan
+# meninggalkan arsip separuh yang tampak lengkap.
+if ($OffsiteDir -ne "" -and $failed -eq 0) {
+    $offsiteTarget = Join-Path $OffsiteDir $stamp
+    New-Item -ItemType Directory -Force -Path $offsiteTarget | Out-Null
+    Copy-Item -Path (Join-Path $targetDir "*") -Destination $offsiteTarget -Force
+    $mismatch = 0
+    foreach ($f in Get-ChildItem -Path $targetDir -File) {
+        $copy = Join-Path $offsiteTarget $f.Name
+        if (-not (Test-Path $copy) -or (Get-FileHash $copy -Algorithm SHA256).Hash -ne (Get-FileHash $f.FullName -Algorithm SHA256).Hash) {
+            Write-Warning "  salinan offsite tidak cocok: $($f.Name)"
+            $mismatch++
+        }
+    }
+    if ($mismatch -gt 0) {
+        Write-Error "$mismatch berkas salinan offsite tidak cocok dengan sumbernya."
+        exit 1
+    }
+    Write-Host "  salinan offsite terverifikasi: $offsiteTarget"
+    if ($KeepDays -gt 0) {
+        $cutoff = (Get-Date).AddDays(-$KeepDays)
+        Get-ChildItem -Path $OffsiteDir -Directory |
+            Where-Object { $_.Name -match '^\d{4}-\d{2}-\d{2}_\d{6}$' -and $_.CreationTime -lt $cutoff } |
+            ForEach-Object { Remove-Item -Recurse -Force $_.FullName }
+    }
 }
 
 $totalMB = [math]::Round((($results | Measure-Object -Property size_bytes -Sum).Sum / 1MB), 1)
