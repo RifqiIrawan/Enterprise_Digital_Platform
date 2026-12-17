@@ -9,6 +9,8 @@ COPY . .
 # Docker (see frontend/web/src/services/apiClient.js).
 ARG VITE_API_BASE_URL=http://localhost:28079
 ENV VITE_API_BASE_URL=$VITE_API_BASE_URL
+ARG VITE_SHOW_DEMO_LOGIN=false
+ENV VITE_SHOW_DEMO_LOGIN=$VITE_SHOW_DEMO_LOGIN
 RUN npm run build
 
 FROM nginx:1.27-alpine

@@ -6,8 +6,11 @@ import { isAuthenticated, setSession } from '../../utils/auth.js'
 // Kredensial Super Admin seed dev, diisi otomatis supaya login lokal cukup satu
 // klik. `import.meta.env.DEV` hanya true saat `npm run dev` -- di build produksi
 // (`npm run build`) konstanta ini ikut ter-tree-shake jadi string kosong.
-const DEV_EMAIL = import.meta.env.DEV ? 'admin@edp.local' : ''
-const DEV_PASSWORD = import.meta.env.DEV ? 'Admin@12345' : ''
+// Docker compose lokal membangun bundle produksi, jadi di sana flag
+// `VITE_SHOW_DEMO_LOGIN=true` (build arg) yang menyalakannya. Jangan set di staging/prod.
+const SHOW_DEMO = import.meta.env.DEV || import.meta.env.VITE_SHOW_DEMO_LOGIN === 'true'
+const DEV_EMAIL = SHOW_DEMO ? 'admin@edp.local' : ''
+const DEV_PASSWORD = SHOW_DEMO ? 'Admin@12345' : ''
 
 function LoginPage() {
   const navigate = useNavigate()
@@ -96,6 +99,21 @@ function LoginPage() {
             {submitting ? 'Masuk...' : 'Masuk'}
           </button>
         </form>
+
+        {SHOW_DEMO && (
+          <div className="alert alert-info small mt-4 mb-0 py-2">
+            <div className="fw-semibold mb-1">
+              <i className="bi bi-info-circle me-1" />
+              Akun demo (Super Admin)
+            </div>
+            <div>
+              Email: <code>admin@edp.local</code>
+            </div>
+            <div>
+              Password: <code>Admin@12345</code>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   )

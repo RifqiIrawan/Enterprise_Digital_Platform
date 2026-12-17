@@ -766,6 +766,8 @@ services:
         # host-exposed api-gateway port since this is what the user's
         # browser (not the container network) has to reach.
         VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:28079}
+        # Tampilkan kredensial demo di halaman login (compose ini dev lokal saja).
+        VITE_SHOW_DEMO_LOGIN: ${VITE_SHOW_DEMO_LOGIN:-true}
     depends_on:
       - api-gateway
     ports:
