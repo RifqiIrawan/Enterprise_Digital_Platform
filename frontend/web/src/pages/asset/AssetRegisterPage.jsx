@@ -10,6 +10,11 @@ const emptyForm = {
   salvage_value: '', useful_life_months: '', depreciation_method: 'STRAIGHT_LINE', depreciation_start_date: '',
 }
 
+const emptyDispose = {
+  disposal_date: '', proceeds: '', asset_account_id: '', accumulated_depreciation_account_id: '',
+  proceeds_account_id: '', gain_loss_account_id: '',
+}
+
 function formatMoney(n) {
   return new Intl.NumberFormat('id-ID', { minimumFractionDigits: 0 }).format(n ?? 0)
 }
@@ -35,6 +40,12 @@ function AssetRegisterPage() {
   const [formError, setFormError] = useState('')
   const [saving, setSaving] = useState(false)
 
+  const [accounts, setAccounts] = useState([])
+  const [disposing, setDisposing] = useState(null)
+  const [disposeForm, setDisposeForm] = useState(emptyDispose)
+  const [disposeError, setDisposeError] = useState('')
+  const [disposeBusy, setDisposeBusy] = useState(false)
+
   function loadAssets(cid, bid) {
     setLoading(true)
     apiClient
@@ -51,6 +62,7 @@ function AssetRegisterPage() {
     }
     loadAssets(companyId, branchId)
     apiClient.get('/api/warehouse/warehouses', { params: { company_id: companyId } }).then(({ data }) => setWarehouses(data))
+    apiClient.get('/api/finance/accounts', { params: { company_id: companyId } }).then(({ data }) => setAccounts(data)).catch(() => {})
   }, [companyId, branchId])
 
   const warehouseName = (id) => {
@@ -84,6 +96,31 @@ function AssetRegisterPage() {
     setStatus(a.status)
     setFormError('')
     setEditing(true)
+  }
+
+  function openDispose(a) {
+    setDisposing(a)
+    setDisposeForm({ ...emptyDispose, disposal_date: new Date().toISOString().slice(0, 10) })
+    setDisposeError('')
+  }
+
+  // Sama dengan perhitungan server: laba bila hasil > nilai buku, rugi bila <.
+  const disposeProceeds = Number(disposeForm.proceeds) || 0
+  const disposeDiff = disposing ? Math.round((disposeProceeds - (disposing.book_value ?? 0)) * 100) / 100 : 0
+
+  async function handleDispose(e) {
+    e.preventDefault()
+    setDisposeBusy(true)
+    setDisposeError('')
+    try {
+      await apiClient.post(`/api/asset/assets/${disposing.id}/dispose`, { ...disposeForm, proceeds: disposeProceeds })
+      setDisposing(null)
+      loadAssets(companyId, branchId)
+    } catch (err) {
+      setDisposeError(err.response?.data?.error ?? 'Gagal melepas aset')
+    } finally {
+      setDisposeBusy(false)
+    }
   }
 
   async function handleSubmit(e) {
@@ -180,10 +217,19 @@ function AssetRegisterPage() {
       sortable: false,
       className: 'text-end',
       cellClassName: 'text-end',
-      render: (a) => can('update') && (
-        <button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => openEdit(a)}>
-          <i className="bi bi-pencil" />
-        </button>
+      render: (a) => (
+        <div className="d-flex gap-1 justify-content-end">
+          {can('update') && (
+            <button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => openEdit(a)}>
+              <i className="bi bi-pencil" />
+            </button>
+          )}
+          {can('approve') && a.status !== 'DISPOSED' && (
+            <button type="button" className="btn btn-sm btn-outline-danger" title="Lepas aset" onClick={() => openDispose(a)}>
+              <i className="bi bi-box-arrow-right" />
+            </button>
+          )}
+        </div>
       ),
     },
   ]
@@ -300,7 +346,7 @@ function AssetRegisterPage() {
                   <select className="form-select" value={status} onChange={(e) => setStatus(e.target.value)}>
                     <option value="ACTIVE">Aktif</option>
                     <option value="MAINTENANCE">Maintenance</option>
-                    <option value="DISPOSED">Dilepas/Dijual</option>
+                    {status === 'DISPOSED' && <option value="DISPOSED">Dilepas/Dijual</option>}
                   </select>
                 </div>
               )}
@@ -362,6 +408,87 @@ function AssetRegisterPage() {
                   onChange={(e) => setForm({ ...form, notes: e.target.value })}
                 />
               </div>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {disposing && (
+        <Modal
+          title={`Lepas Aset ${disposing.asset_code}`}
+          onClose={() => setDisposing(null)}
+          footer={
+            <>
+              <button type="button" className="btn btn-outline-secondary" onClick={() => setDisposing(null)}>
+                Batal
+              </button>
+              <button type="submit" form="dispose-form" className="btn btn-danger" disabled={disposeBusy}>
+                {disposeBusy ? 'Memposting...' : 'Lepas & Posting Jurnal'}
+              </button>
+            </>
+          }
+        >
+          <form id="dispose-form" onSubmit={handleDispose} className="d-flex flex-column gap-3">
+            {disposeError && <div className="alert alert-danger py-2 small mb-0">{disposeError}</div>}
+            <div className="text-secondary small">
+              Harga perolehan {formatMoney(disposing.acquisition_cost)}, akumulasi penyusutan {formatMoney(disposing.accumulated_depreciation)}, nilai buku {formatMoney(disposing.book_value)}. Pelepasan memposting satu jurnal dan tidak bisa dibatalkan dari sini.
+            </div>
+            <div className="row g-3">
+              <div className="col-6">
+                <label className="form-label">Tanggal Pelepasan</label>
+                <input type="date" className="form-control" value={disposeForm.disposal_date} onChange={(e) => setDisposeForm({ ...disposeForm, disposal_date: e.target.value })} required />
+              </div>
+              <div className="col-6">
+                <label className="form-label">Hasil Penjualan (0 bila dibuang)</label>
+                <input type="number" className="form-control" min="0" value={disposeForm.proceeds} onChange={(e) => setDisposeForm({ ...disposeForm, proceeds: e.target.value })} />
+              </div>
+            </div>
+              <div>
+                <label className="form-label">Akun Aset (Kredit)</label>
+                <select className="form-select" value={disposeForm.asset_account_id} onChange={(e) => setDisposeForm({ ...disposeForm, asset_account_id: e.target.value })} required>
+                  <option value="">Pilih account...</option>
+                  {accounts.map((ac) => (
+                    <option key={ac.id} value={ac.id}>{ac.account_code} - {ac.account_name}</option>
+                  ))}
+                </select>
+              </div>
+            {disposing.accumulated_depreciation > 0 && (
+              <div>
+                <label className="form-label">Akun Akumulasi Penyusutan (Debit)</label>
+                <select className="form-select" value={disposeForm.accumulated_depreciation_account_id} onChange={(e) => setDisposeForm({ ...disposeForm, accumulated_depreciation_account_id: e.target.value })} required>
+                  <option value="">Pilih account...</option>
+                  {accounts.map((ac) => (
+                    <option key={ac.id} value={ac.id}>{ac.account_code} - {ac.account_name}</option>
+                  ))}
+                </select>
+              </div>
+            )}
+            {disposeProceeds > 0 && (
+              <div>
+                <label className="form-label">Akun Kas/Piutang (Debit)</label>
+                <select className="form-select" value={disposeForm.proceeds_account_id} onChange={(e) => setDisposeForm({ ...disposeForm, proceeds_account_id: e.target.value })} required>
+                  <option value="">Pilih account...</option>
+                  {accounts.map((ac) => (
+                    <option key={ac.id} value={ac.id}>{ac.account_code} - {ac.account_name}</option>
+                  ))}
+                </select>
+              </div>
+            )}
+            {disposeDiff !== 0 && (
+              <div>
+                <label className="form-label">{disposeDiff > 0 ? 'Akun Laba Pelepasan (Kredit)' : 'Akun Rugi Pelepasan (Debit)'}</label>
+                <select className="form-select" value={disposeForm.gain_loss_account_id} onChange={(e) => setDisposeForm({ ...disposeForm, gain_loss_account_id: e.target.value })} required>
+                  <option value="">Pilih account...</option>
+                  {accounts.map((ac) => (
+                    <option key={ac.id} value={ac.id}>{ac.account_code} - {ac.account_name}</option>
+                  ))}
+                </select>
+              </div>
+            )}
+            <div className="small">
+              {disposeDiff > 0 && <span className="text-success">Laba pelepasan {formatMoney(disposeDiff)}</span>}
+              {disposeDiff < 0 && <span className="text-danger">Rugi pelepasan {formatMoney(-disposeDiff)}</span>}
+              {disposeDiff === 0 && <span className="text-secondary">Tanpa laba/rugi.</span>}
             </div>
           </form>
         </Modal>
