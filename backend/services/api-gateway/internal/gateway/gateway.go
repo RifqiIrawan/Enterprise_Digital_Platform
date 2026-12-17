@@ -176,7 +176,7 @@ func authenticate(secret string, r *http.Request) (*claims, error) {
 	c := &claims{}
 	token, err := jwt.ParseWithClaims(tokenString, c, func(t *jwt.Token) (any, error) {
 		return []byte(secret), nil
-	})
+	}, jwt.WithValidMethods([]string{"HS256"}))
 	if err != nil || !token.Valid {
 		return nil, jwt.ErrTokenInvalidClaims
 	}

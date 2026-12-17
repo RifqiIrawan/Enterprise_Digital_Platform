@@ -234,6 +234,17 @@ func TestOnlyLoginAndRefreshArePublic(t *testing.T) {
 	}
 }
 
+// Secret benar, tapi ditandatangani HS512: hanya HS256 yang dikeluarkan auth-service.
+func hs512Token(t *testing.T) string {
+	t.Helper()
+	claims := jwt.RegisteredClaims{Subject: "u1", ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Hour))}
+	tok, err := jwt.NewWithClaims(jwt.SigningMethodHS512, claims).SignedString([]byte(testJWTSecret))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tok
+}
+
 func TestProtectedRoutesRejectBadTokens(t *testing.T) {
 	backend := newBackend(t)
 	gw := newGateway(t, backend.URL)
@@ -248,6 +259,7 @@ func TestProtectedRoutesRejectBadTokens(t *testing.T) {
 		{"token asal-asalan", bearer("bukan.sebuah.token")},
 		{"secret berbeda", bearer(issueToken(t, tokenOptions{secret: "secret-lain", subject: "u1"}))},
 		{"sudah kedaluwarsa", bearer(issueToken(t, tokenOptions{subject: "u1", ttl: -time.Minute}))},
+		{"algoritma bukan HS256", bearer(hs512Token(t))},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

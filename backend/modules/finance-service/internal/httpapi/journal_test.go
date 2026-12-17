@@ -262,3 +262,40 @@ func TestCreateJournalEntry_IdempotentPerReference(t *testing.T) {
 		t.Error("WORK_ORDER harus tetap boleh memposting dua jurnal")
 	}
 }
+
+// Pembuatan bersamaan di periode yang sama harus semuanya berhasil dengan
+// nomor berbeda (dulu: nomor sama -> aturan unik -> 500 acak).
+func TestCreateJournalEntry_ConcurrentNumbersAreUnique(t *testing.T) {
+	srv := newServer(t)
+	companyID := newCompanyID(t)
+	debitAcc := mustSeedAccount(t, srv, companyID, "EXPENSE")
+	creditAcc := mustSeedAccount(t, srv, companyID, "ASSET")
+	const n = 8
+	numbers := make(chan string, n)
+	for i := 0; i < n; i++ {
+		go func() {
+			resp := postJSON(t, srv.URL+"/journal-entries", map[string]any{
+				"company_id": companyID, "entry_date": journalDate(),
+				"lines": []map[string]any{
+					{"account_id": debitAcc.ID, "debit_amount": 10},
+					{"account_id": creditAcc.ID, "credit_amount": 10},
+				},
+			})
+			var e struct {
+				EntryNumber string `json:"entry_number"`
+			}
+			if resp.status == http.StatusCreated {
+				resp.decode(t, &e)
+			}
+			numbers <- e.EntryNumber
+		}()
+	}
+	seen := map[string]bool{}
+	for i := 0; i < n; i++ {
+		num := <-numbers
+		if num == "" || seen[num] {
+			t.Fatalf("nomor kosong/ganda: %q (terlihat: %v)", num, seen)
+		}
+		seen[num] = true
+	}
+}
