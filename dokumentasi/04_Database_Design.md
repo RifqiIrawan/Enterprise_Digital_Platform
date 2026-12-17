@@ -20,7 +20,7 @@ EDP menggunakan **Database-per-Service** pattern. Semua database dijalankan di s
 | warehouse-service | `warehouse_service` | products, warehouses, stock_movements, stock_balances, stock_transfers, stock_opnames |
 | production-service | `production_service` | bill_of_materials, bom_lines, work_orders, work_order_lines, machines, shifts, production_runs, downtime_logs |
 | qc-service | `qc_service` | quality_standards, quality_inspections |
-| asset-service | `asset_service` | assets, maintenance_schedules |
+| asset-service | `asset_service` | assets (termasuk kolom penyusutan dan pelepasan), maintenance_schedules, depreciation_runs, depreciation_entries, calibrations (termasuk lampiran sertifikat `certificate_data`) |
 | iot-service | `iot_service` | devices, readings, alerts |
 | crm-service | `crm_service` | leads, accounts, contacts, opportunities, activities |
 | ticketing-service | `ticketing_service` | ticket_categories, tickets, ticket_comments |
@@ -29,6 +29,8 @@ EDP menggunakan **Database-per-Service** pattern. Semua database dijalankan di s
 | project-service | `project_service` | projects, tasks, timesheets |
 | rag-service | `rag_service` | rag_documents, rag_chunks, rag_lexemes, rag_queries |
 | dw-service | *(tidak punya DB Postgres sendiri — baca dari 14 DB lain, tulis ClickHouse)* | |
+
+Tabel lintas service: `event_outbox` ada di database setiap service yang mengirim event (17 service), dibuat otomatis oleh paket `eventbus` (lihat doc 09). `finance_service.journal_entries` punya indeks unik parsial `uq_journal_reference (company_id, reference_type, reference_id)` untuk jenis `ASSET_DEPRECIATION`, `ASSET_DISPOSAL`, dan `payroll` (satu jurnal per dokumen sumber), serta kolom `superseded_duplicate` yang menandai jurnal ganda lama; jurnal yang ditandai masih ikut menjumlah di buku besar dan perlu dikoreksi dengan jurnal pembalik. `project_cost` sengaja tidak dibatasi (satu proyek diposting berkali-kali).
 
 ---
 

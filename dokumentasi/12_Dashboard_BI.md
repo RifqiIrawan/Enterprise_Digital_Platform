@@ -97,9 +97,9 @@ BI layer EDP adalah **React SPA** (`frontend/web/`) yang mengkonsumsi semua serv
 | `/production/schedule` | ProductionSchedulePage | View WO by date |
 | `/qc/standards` | QualityStandardsPage | Standar mutu per produk |
 | `/qc/inspections` | QualityInspectionsPage | Inspeksi (PASS/FAIL/PARTIAL otomatis) |
-| `/asset/register` | AssetRegisterPage | CRUD aset |
+| `/asset/register` | AssetRegisterPage | CRUD aset. Tombol **Lepas** (hak `approve`, hanya aset yang belum dilepas) memposting satu jurnal pelepasan ke GL: debit akumulasi penyusutan, debit kas/piutang bila ada hasil, rugi (debit) atau laba (kredit) bila hasil berbeda dari nilai buku, kredit aset sebesar harga perolehan; lalu status menjadi `DISPOSED`. Akun yang wajib dipilih mengikuti angkanya. Status `DISPOSED` tidak lagi bisa dipilih lewat Edit, supaya pelepasan selalu berjurnal |
 | `/asset/maintenance` | MaintenanceSchedulePage | Jadwal maintenance |
-| `/asset/calibration` | CalibrationPage | Kalibrasi alat ukur (selesai/batal); hasil lolos otomatis menjadwalkan kalibrasi berikutnya sesuai interval. Sertifikat masih berupa nomor, belum lampiran berkas |
+| `/asset/calibration` | CalibrationPage | Kalibrasi alat ukur (selesai/batal); hasil lolos otomatis menjadwalkan kalibrasi berikutnya sesuai interval. Kalibrasi yang sudah selesai bisa diberi lampiran sertifikat (PDF/PNG/JPEG, maks. 5 MB; tombol Unggah/Ganti untuk hak update, Sertifikat untuk mengunduh). Isi berkas dikenali dari byte-nya, bukan dari nama/header klien |
 | `/asset/depreciation` | DepreciationPage | Penyusutan dihitung per bulan untuk seluruh aset company lalu diposting ke GL sebagai satu jurnal; periode harus urut (yang sudah diposting tidak bisa dihitung mundur) |
 
 ### IoT
@@ -122,6 +122,8 @@ BI layer EDP adalah **React SPA** (`frontend/web/`) yang mengkonsumsi semua serv
 
 ### Dashboard per Peran (BI)
 Setiap dashboard menampilkan kartu ringkasan dari ai-bi-service dan grafik bulanan dari dw-service. Akses dicek per menu; satu grafik yang gagal dimuat tidak menjatuhkan grafik lain.
+
+Kartu **Nilai Penjualan** (dashboard Sales dan Eksekutif) menambahkan perbandingan bulan terbaru: `MoM` (terhadap bulan sebelumnya) dan `YoY` (terhadap bulan yang sama tahun lalu), dihitung di frontend dari deret bulanan `sales-monthly-summary` yang sudah dimuat untuk grafik. Pembanding dicari menurut bulan kalender; bulan yang kosong atau bernilai nol menampilkan `—`. Bulan berjalan biasanya belum penuh, jadi MoM-nya cenderung terlihat turun di awal bulan. Kartu snapshot (piutang, stok menipis, dll.) tidak punya riwayat sehingga tidak dibandingkan. Penyaring periode dan tombol export dashboard belum ada.
 
 | Path | Komponen | Isi |
 |------|----------|-----|

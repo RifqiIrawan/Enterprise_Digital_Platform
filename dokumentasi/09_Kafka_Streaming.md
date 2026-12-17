@@ -163,22 +163,21 @@ Pattern identik dengan audit-service consumer. Handler: parse `entity_id` → qu
 ## Publish Pattern (di setiap service)
 
 ```go
-// internal/eventbus/eventbus.go — nil-safe, best-effort, non-blocking
-func (p *Publisher) Publish(topic string, payload any) {
-    if p == nil {
-        return  // Kafka tidak tersedia → silently skip
-    }
-    go func() {  // non-blocking
-        data, _ := json.Marshal(payload)
-        p.writer.WriteMessages(ctx, kafka.Message{
-            Topic: topic,
-            Value: data,
-        })
-    }()
-}
+// internal/eventbus/eventbus.go — nil-safe; outbox bila diaktifkan
+events := eventbus.NewPublisher(cfg.KafkaBrokers)
+events.EnableOutbox(pool) // di setiap cmd/server/main.go
+events.Publish("asset.disposed", payload)
 ```
 
-Kegagalan publish tidak menggagalkan operasi bisnis — Kafka adalah side-channel untuk audit trail dan DW, bukan bagian dari alur transaksional utama.
+**Outbox (17 service pengirim event).** `Publish` menulis event ke tabel `event_outbox` di database service itu sendiri (dibuat otomatis saat start, tanpa migrasi), lalu relay latar belakang mengirimnya ke Kafka dengan percobaan ulang dan backoff 5 detik sampai 1 menit. `FOR UPDATE SKIP LOCKED` mencegah replika mengirim baris yang sama; baris terkirim dihapus setelah 7 hari. Kafka mati atau restart tidak lagi menghilangkan event: ia menunggu di outbox. Bila penulisan outbox sendiri gagal, `Publish` kembali ke pengiriman langsung best-effort seperti dulu. Percobaan gagal dihitung di `eventbus_publish_failures_total{topic}` (alert `EventBusPublishFailures`); antrean yang menunggu: `SELECT count(*) FROM event_outbox WHERE sent_at IS NULL`.
+
+Batas yang disengaja diketahui:
+- Baris outbox ditulis SETELAH transaksi bisnis commit, bukan di dalamnya. Event aman dari Kafka yang mati, tetapi service yang crash tepat di antara keduanya tetap kehilangan event itu.
+- Pengiriman **at-least-once**: konsumen (audit-service, dw-service) bisa menerima event yang sama dua kali.
+- Saat Kafka hidup lagi, antrean lama ikut terkirim, termasuk di dev.
+- `eventbus.go` adalah salinan identik di 17 service (konvensi: tanpa import antar modul); ubah satu, salin ke semuanya.
+
+Kegagalan publish tetap tidak menggagalkan operasi bisnis — Kafka adalah side-channel untuk audit trail dan DW.
 
 ---
 

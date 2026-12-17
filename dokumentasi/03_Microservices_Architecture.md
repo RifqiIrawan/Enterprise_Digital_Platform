@@ -11,7 +11,7 @@ Semua service ditulis dalam **Go 1.25**, dijalankan dengan `go run ./cmd/server`
 
 | Service | Port | Database | Fungsi |
 |---------|------|----------|--------|
-| `api-gateway` | 28079 | — (Redis untuk rate limit) | JWT validation, reverse proxy ke semua service |
+| `api-gateway` | 28079 | — | JWT validation, reverse proxy ke semua service |
 | `auth-service` | 28081 | `auth_service` | Register, login, JWT issue, user management |
 | `company-service` | 28082 | `company_service` | Multi-tenant company dan branch management |
 | `rbac-service` | 28083 | `rbac_service` | Role, menu permission, RBAC seed |

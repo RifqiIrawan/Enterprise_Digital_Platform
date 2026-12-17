@@ -26,6 +26,8 @@ Setiap service punya package `internal/metrics` yang expose 2 metric via `GET /m
 | `http_requests_total` | Counter | `method`, `route`, `status` |
 | `http_request_duration_seconds` | Histogram | `method`, `route` |
 
+Selain itu, paket `internal/eventbus` mendaftarkan `eventbus_publish_failures_total{topic}` (Counter; percobaan kirim ke Kafka yang gagal), dan dw-service punya metrik `dw_streaming_*`. Aturan alert Prometheus (`infra/prometheus/rules/edp-alerts.yml`) mencakup ketersediaan, lalu lintas, runtime, streaming dw-service, dan `EventBusPublishFailures`; `infra/scripts/check-alert-metrics.py` menjaga setiap metrik yang disebut alert benar-benar diekspor.
+
 `route` diambil dari pattern mux yang match (`GET /accounts/{id}`), bukan raw URL — supaya UUID di path tidak bikin cardinality meledak.
 
 **Prometheus** (`infra/prometheus/prometheus.yml`, docker-compose only) scrape `host.docker.internal:<port>/metrics` tiap 15 detik untuk semua 22 service — desain ini sengaja seragam untuk 3 mode runtime yang mungkin dipakai (native `go run`, container app-service di docker-compose ini, atau pod K8s dev overlay lewat `kubectl port-forward`), karena ketiganya berakhir bind ke port host yang sama.

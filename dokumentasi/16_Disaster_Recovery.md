@@ -30,7 +30,13 @@ done
 psql -U platform $db < backup_${db}_YYYYMMDD.sql
 ```
 
-Tidak ada WAL-G, tidak ada point-in-time recovery, tidak ada automated backup schedule untuk dev environment.
+**Skrip backup** (disarankan dibanding loop manual di atas; detail dan hasil latihan pemulihan di [`infra/DISASTER_RECOVERY.md`](../infra/DISASTER_RECOVERY.md)):
+- `infra/scripts/backup-postgres.ps1` mem-backup semua database `*_service` (ditemukan dari server, bukan daftar tetap; saat ini 19) dalam format `-Fc` plus `manifest.json` ber-sha256, dengan retensi `-KeepDays`.
+- `-OffsiteDir <folder>` menyalin hasilnya ke lokasi kedua (share, drive eksternal, folder yang disinkronkan cloud) dan mencocokkan sha256 tiap berkas; salinan yang tidak cocok membuat skrip gagal. Tanpa parameter ini backup hanya ada di disk yang sama dengan databasenya.
+- `infra/scripts/register-backup-task.ps1` mendaftarkan tugas harian Windows (default 02:00, dijalankan ulang bila terlewat). Password dibaca dari `%APPDATA%\postgresql\pgpass.conf`. Skrip ini tersedia tetapi belum otomatis terdaftar di setiap mesin.
+- `infra/scripts/restore-postgres.ps1` memulihkan satu database per perintah.
+
+Masih tidak ada WAL-G dan point-in-time recovery; RPO belum punya angka pasti sampai tugas terjadwal didaftarkan.
 
 ### Kafka (Docker container)
 

@@ -33,6 +33,8 @@ Response: `{"token": "eyJ..."}` — simpan dan kirim di header `Authorization: B
 | POST | `/api/auth/users` | Buat user baru |
 | GET | `/api/auth/users` | List users |
 
+**Keamanan login/token.** Login dibatasi 10 percobaan gagal per 15 menit per email (setelah itu `429`); hitungannya di memori satu proses auth-service. Email tidak dikenal, password salah, dan akun nonaktif dijawab seragam (`401`) sebelum password terbukti benar, dan waktu jawabnya disamakan. Gateway hanya menerima token **HS256**. Origin `localhost` hanya diizinkan CORS saat `APP_ENV=development`.
+
 ---
 
 ## Company & Branch

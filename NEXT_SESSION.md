@@ -6,7 +6,7 @@ Terakhir dikerjakan: **2026-11-01**. Dokumen ini ringkasan supaya sesi besok bis
 > - Bagian paling bawah, **"Sesi 2026-11-01"**, memuat pekerjaan terbaru dan hal yang belum dikerjakan.
 > - Semua port aplikasi +20000 (gateway 28079, frontend 23000); peta di `infra/README.md`.
 > - Gold data lake: 18 dataset, satu per fact (bukan 2).
-> - Banyak commit belum di-push (cek `git log origin/master..HEAD`).
+> - Sesi 2026-12-17 (bagian paling bawah) menggantikan catatan 2026-11-01 untuk: pelepasan aset, sertifikat kalibrasi, MoM/YoY, hardening keamanan, outbox event. Semua sudah di-push kecuali commit dokumentasi sesi ini (cek `git log origin/master..HEAD`).
 > - Tes frontend di mesin ini butuh `NODE_OPTIONS=--localstorage-file=<berkas>` dan paling aman `--no-file-parallelism` (lihat bagian terakhir).
 
 ---
@@ -2639,3 +2639,35 @@ Port 8090 diambil proses proyek lain (`sep-backend.exe`, Smart_Enterprise_Platfo
 - **Menonaktifkan menu itu BUKAN sekadar menyembunyikan**: peta izin yang dipakai gateway (`access.go`) hanya memuat menu aktif, jadi fitur di balik menu itu ditolak untuk SEMUA pengguna (Super Admin tetap lolos). Karena itu menu `/admin/...` tidak boleh dinonaktifkan (409; tombolnya juga dimatikan di UI): salah klik di sana menghilangkan halaman untuk memperbaikinya bagi admin non-super. Cache izin gateway ±30 detik, jadi pencabutan berlaku dalam beberapa detik; sidebar baru berubah setelah halaman dimuat ulang.
 - **Database dev belum menerapkan migrasi 026** sampai rbac-service dijalankan ulang (migrasi jalan saat start). Tes memakai database test sendiri dan sudah menerapkannya.
 - Tes: 7 tes Go baru memakai baris fixture (`mustInsertMenu`, `mustInsertModule`) dan bukan menu seed; 7 tes Vitest. Seluruh suite rbac-service, gateway, audit, dan frontend (134) lulus.
+
+## Sesi 2026-12-17: pelepasan aset, sertifikat, MoM/YoY, audit + perbaikan, outbox
+
+**Fitur baru** (semua di `master`, ber-tes):
+
+- **Pelepasan aset**: `POST /assets/{id}/dispose` (asset-service, migrasi `004`; gateway `Approve` pada `/asset/register`). Satu jurnal `ASSET_DISPOSAL`: debit akumulasi + kas/piutang + rugi, kredit aset + laba. Finance dipanggil dulu, status `DISPOSED` ditulis setelahnya. Ditolak bila aset ada di run penyusutan DRAFT. UI: tombol Lepas di Pendataan Aset; opsi `DISPOSED` dihapus dari dropdown Edit (backend `PUT` masih menerimanya).
+- **Lampiran sertifikat kalibrasi**: `PUT/GET /calibrations/{id}/certificate` (migrasi `005`, disimpan di Postgres sebagai BYTEA, maks. 5 MB, tipe dari isi berkas: PDF/PNG/JPEG, hanya kalibrasi COMPLETED). Daftar kalibrasi hanya membawa `certificate_file_name`.
+- **MoM/YoY** di kartu Nilai Penjualan (dashboard Sales dan Eksekutif): `monthlyChange` di `RoleDashboard.jsx`, dihitung dari deret bulanan grafik; tile lain bisa ikut lewat `trend: {endpoint, key}`.
+- **Backup**: `backup-postgres.ps1 -OffsiteDir` (salinan terverifikasi sha256) dan `register-backup-task.ps1` (tugas harian). Belum terdaftar di mesin ini.
+- **Doc 11 dikoreksi**: forecasting musiman dan skor median/MAD ternyata SUDAH ada di kode; yang belum: rolling window, versioning model, penyimpanan prediksi.
+- **Outbox event** (17 service): lihat doc 09. Tabel `event_outbox` dibuat otomatis oleh `eventbus.EnableOutbox(pool)`.
+
+**Audit dan perbaikan** (12 temuan; semua beres kecuali yang tertulis di "Belum"):
+
+- Jurnal idempoten per dokumen sumber (`ASSET_DEPRECIATION`, `ASSET_DISPOSAL`, `payroll`): migrasi finance `003` + `004`, `oneJournalPerReference`, klien finance (asset, hr) melewati posting bila jurnal sudah `POSTED`. `project_cost` SENGAJA tidak dibatasi.
+- **Bug uang**: `amountsEqual` memakai toleransi float sehingga selisih 1 sen pada jumlah besar lolos; kini dibandingkan per sen.
+- Login: batas 10 gagal/15 menit per email (memori satu proses), jawaban dan waktu seragam. Gateway: hanya HS256, CORS `localhost` hanya saat `APP_ENV=development`. Semua `main.go`: `ReadHeaderTimeout` 10 dtk, `IdleTimeout` 2 mnt (Read/WriteTimeout sengaja tidak dipasang). Penomoran dokumen: `pg_advisory_xact_lock` di 11 salinan `nextSequence`. Demo login di compose default mati (`VITE_SHOW_DEMO_LOGIN`).
+- Metrik `eventbus_publish_failures_total` + alert `EventBusPublishFailures`; `check-alert-metrics.py` ikut memindai `internal/eventbus/eventbus.go`.
+- Diverifikasi di service nyata (auth, rbac, company, finance, asset, gateway native): pembatas login, penolakan HS512, alur aset sampai pelepasan, idempotensi jurnal, outbox tanpa Kafka.
+
+**Belum / perlu diketahui:**
+
+- **Jurnal payroll ganda lama** di DB dev company `DEFAULT` (`5590137e-6db1-402b-82dd-a414903752a7`) ditandai `superseded_duplicate`; masih ikut menjumlah di buku besar. Perlu jurnal pembalik (keputusan keuangan).
+- Outbox: baris ditulis SETELAH commit bisnis (bukan di dalamnya) dan pengiriman at-least-once. Belum diperiksa apakah consumer audit/dw menahan event ganda. Pengiriman ke Kafka sungguhan belum diuji (Kafka tidak hidup); hanya Kafka tiruan di tes dan uji tanpa Kafka.
+- `eventbus.go` salinan identik di 17 service; ubah satu, salin ke semuanya.
+- Pembatas login di memori satu proses: pindahkan ke DB bila auth-service > 1 replika.
+- Belum dilihat di browser: modal Lepas Aset, unggah/unduh sertifikat, MoM/YoY (hanya tes Vitest dengan apiClient di-mock) dan semua yang tercatat di sesi 2026-11-01. Aturan alert belum dijalankan lewat `promtool` (CI saja).
+- **Push dari shell ini**: git memakai ssh bawaannya yang tidak menemukan `known_hosts` Windows; set `GIT_SSH_COMMAND=C:/Windows/System32/OpenSSH/ssh.exe` untuk satu perintah (atau `git config --global core.sshCommand` bila mau permanen).
+- `backend/go.work.sum` kini sudah di-commit (catatan 2026-11-01 yang bilang sengaja tidak di-commit sudah usang).
+- Penyaring periode dan tombol export dashboard BI masih belum ada; begitu pula forecasting dengan rolling window.
+- Tes Gold dan tes lain yang butuh ClickHouse/MinIO tidak dijalankan sesi ini (Docker tidak dipakai).
+
