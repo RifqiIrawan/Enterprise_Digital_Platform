@@ -81,7 +81,7 @@ func New(cfg *config.Config) http.Handler {
 		http.NotFound(w, r)
 	})
 
-	return withCORS(cfg.CORSAllowedOrigin, withRequestID(metrics.Middleware(mux)))
+	return withCORS(cfg.CORSAllowedOrigin, cfg.AppEnv == "development", withRequestID(metrics.Middleware(mux)))
 }
 
 func withRequestID(next http.Handler) http.Handler {
@@ -183,13 +183,15 @@ func authenticate(secret string, r *http.Request) (*claims, error) {
 	return c, nil
 }
 
-func withCORS(allowedOrigin string, next http.Handler) http.Handler {
+func withCORS(allowedOrigin string, allowLocalhost bool, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Untuk dev lokal, Vite bisa naik di port berbeda (3000, 3001, 3002, ...)
 		// kalau port default terpakai proses lain -- izinkan origin localhost apa
-		// pun. Selain localhost, pakai CORS_ALLOWED_ORIGIN yang dikonfigurasi.
+		// pun, TAPI hanya saat APP_ENV=development. Di staging/produksi hanya
+		// CORS_ALLOWED_ORIGIN yang diizinkan: halaman apa pun di mesin pengguna
+		// (localhost) tidak boleh ikut memanggil API.
 		origin := r.Header.Get("Origin")
-		if strings.HasPrefix(origin, "http://localhost:") || strings.HasPrefix(origin, "http://127.0.0.1:") {
+		if allowLocalhost && (strings.HasPrefix(origin, "http://localhost:") || strings.HasPrefix(origin, "http://127.0.0.1:")) {
 			w.Header().Set("Access-Control-Allow-Origin", origin)
 		} else {
 			w.Header().Set("Access-Control-Allow-Origin", allowedOrigin)

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -190,7 +191,8 @@ func (h *Handler) createJournalEntry(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, journalEntryWithLines{JournalEntry: e, Lines: lines})
 }
 
-// oneJournalPerReference harus sama dengan daftar di migrasi 003.
+// oneJournalPerReference harus sama dengan daftar di migrasi 003 (project_cost
+// sengaja tidak termasuk: satu proyek diposting berkali-kali).
 var oneJournalPerReference = map[string]bool{"ASSET_DEPRECIATION": true, "ASSET_DISPOSAL": true, "payroll": true}
 
 func (h *Handler) existingReferenceEntry(r *http.Request, companyID, refType, refID string) (string, bool) {
@@ -276,12 +278,11 @@ func (h *Handler) postJournalEntry(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, e)
 }
 
+// amountsEqual membandingkan dalam SEN utuh. Toleransi float (selisih < 0.01)
+// meloloskan selisih satu sen pada jumlah besar karena ketelitian float64
+// menyempit di sana; membulatkan ke sen dulu membuat satu sen selalu terlihat.
 func amountsEqual(a, b float64) bool {
-	diff := a - b
-	if diff < 0 {
-		diff = -diff
-	}
-	return diff < 0.01
+	return math.Round(a*100) == math.Round(b*100)
 }
 
 func nextSequence(ctx context.Context, tx pgx.Tx, companyID, table, column, prefix, period string) (string, error) {

@@ -187,3 +187,21 @@ groups:
             {{ $value | humanize }} retry/detik selama 10 menit. Biasanya
             tanda dependensi (ClickHouse/Postgres) sedang bermasalah; belum
             sampai dead-letter.
+
+  - name: edp-eventbus
+    rules:
+      - alert: EventBusPublishFailures
+        # Publish ke Kafka sengaja best-effort: request HTTP tidak gagal bila
+        # Kafka mati. Harganya jejak audit (dan event ke dw-service) yang hilang
+        # tanpa suara -- alert ini yang membuatnya terlihat.
+        expr: sum by (job, topic) (increase(eventbus_publish_failures_total[10m])) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.job }}: event {{ $labels.topic }} gagal dikirim ke Kafka"
+          description: >-
+            {{ $value }} event dalam 10 menit terakhir tidak sampai ke Kafka dan
+            TIDAK dikirim ulang (audit-service dan dw-service tidak
+            menerimanya). Periksa kesehatan Kafka; event yang sudah hilang
+            tidak bisa dipulihkan dari sini.

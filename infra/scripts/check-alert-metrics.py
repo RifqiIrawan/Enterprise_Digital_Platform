@@ -77,7 +77,8 @@ def exported_metric_names() -> set[str]:
     # internal/metrics/*.go (paket bersama) dan internal/<paket>/metrics.go
     # (mis. dw-service streaming): metrik yang hidup di paket pemiliknya juga
     # didaftarkan ke Prometheus, jadi alert atasnya harus dikenali.
-    paths = [*BACKEND_DIR.rglob("internal/metrics/*.go"), *BACKEND_DIR.rglob("internal/*/metrics.go")]
+    paths = [*BACKEND_DIR.rglob("internal/metrics/*.go"), *BACKEND_DIR.rglob("internal/*/metrics.go"),
+             *BACKEND_DIR.rglob("internal/eventbus/eventbus.go")]
     for path in paths:
         for match in re.finditer(r'Name:\s*"([^"]+)"', path.read_text(encoding="utf-8")):
             names.add(match.group(1))

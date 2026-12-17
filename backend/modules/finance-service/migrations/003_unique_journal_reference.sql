@@ -1,8 +1,10 @@
 -- Satu jurnal per dokumen sumber untuk jenis referensi yang memang satu-ke-satu:
 -- penyusutan (per run), pelepasan aset (per aset), payroll (per run). Posting
 -- diulang (klik ganda, atau status lokal gagal setelah jurnal masuk) tidak boleh
--- menggandakan beban di buku besar. Jenis lain (mis. WORK_ORDER, yang sengaja
--- memposting dua jurnal dengan referensi sama) TIDAK dibatasi.
+-- menggandakan beban di buku besar. Jenis lain TIDAK dibatasi: project_cost
+-- sengaja boleh banyak per proyek (tiap posting membawa timesheet baru), dan
+-- jurnal manual tidak punya dokumen sumber. Semua pemanggil jurnal saat ini
+-- (asset, hr, project) sudah diperiksa; jenis baru perlu diputuskan satu per satu.
 --
 -- Dibuat hanya bila data yang ada belum berisi duplikat; kalau sudah, indeks
 -- dilewati dan dicatat -- migrasi yang gagal akan menghentikan finance-service.

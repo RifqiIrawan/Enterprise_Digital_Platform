@@ -458,7 +458,7 @@ func TestUnreachableServiceBecomesAJSONBadGateway(t *testing.T) {
 
 func TestPreflightIsAnsweredWithoutAToken(t *testing.T) {
 	backend := newBackend(t)
-	gw := newGateway(t, backend.URL)
+	gw := newGateway(t, backend.URL, func(c *config.Config) { c.AppEnv = "development" })
 
 	resp := do(t, http.MethodOptions, gw.URL+"/api/hr/employees",
 		map[string]string{"Origin": "http://localhost:23000"}, "")
@@ -479,7 +479,7 @@ func TestPreflightIsAnsweredWithoutAToken(t *testing.T) {
 // localhost/127.0.0.1 apa pun dipantulkan; selain itu dipakai nilai konfigurasi.
 func TestCORSOriginHandling(t *testing.T) {
 	backend := newBackend(t)
-	gw := newGateway(t, backend.URL)
+	gw := newGateway(t, backend.URL, func(c *config.Config) { c.AppEnv = "development" })
 
 	cases := []struct {
 		origin string
@@ -503,6 +503,17 @@ func TestCORSOriginHandling(t *testing.T) {
 				t.Errorf("expected Allow-Origin %q, got %q", tc.want, got)
 			}
 		})
+	}
+}
+
+// Di luar development, origin localhost TIDAK dipantulkan: hanya nilai
+// konfigurasi yang diizinkan.
+func TestCORSLocalhostIsRejectedOutsideDevelopment(t *testing.T) {
+	backend := newBackend(t)
+	gw := newGateway(t, backend.URL) // AppEnv "test"
+	resp := do(t, http.MethodGet, gw.URL+"/health", map[string]string{"Origin": "http://localhost:23000"}, "")
+	if got := resp.Header.Get("Access-Control-Allow-Origin"); got != testOrigin {
+		t.Errorf("Allow-Origin = %q, want %q", got, testOrigin)
 	}
 }
 

@@ -227,8 +227,8 @@ func TestListJournalEntries_FilteredByBranch(t *testing.T) {
 }
 
 // Jenis referensi satu-ke-satu: membuat jurnal untuk dokumen yang sama dua kali
-// mengembalikan jurnal pertama, bukan jurnal kedua. WORK_ORDER sengaja tidak
-// dibatasi (memposting dua jurnal dengan referensi yang sama).
+// mengembalikan jurnal pertama, bukan jurnal kedua. project_cost sengaja tidak
+// dibatasi (satu proyek diposting berkali-kali).
 func TestCreateJournalEntry_IdempotentPerReference(t *testing.T) {
 	srv := newServer(t)
 	companyID := newCompanyID(t)
@@ -258,8 +258,8 @@ func TestCreateJournalEntry_IdempotentPerReference(t *testing.T) {
 	if second := id("ASSET_DISPOSAL", http.StatusOK); second != first {
 		t.Errorf("jurnal kedua = %s, want jurnal pertama %s", second, first)
 	}
-	if a, b := id("WORK_ORDER", http.StatusCreated), id("WORK_ORDER", http.StatusCreated); a == b {
-		t.Error("WORK_ORDER harus tetap boleh memposting dua jurnal")
+	if a, b := id("project_cost", http.StatusCreated), id("project_cost", http.StatusCreated); a == b {
+		t.Error("project_cost harus tetap boleh memposting dua jurnal")
 	}
 }
 
