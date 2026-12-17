@@ -26,6 +26,30 @@ export function formatCount(n) {
   return new Intl.NumberFormat('id-ID').format(Number(n ?? 0))
 }
 
+// Perubahan bulan terbaru terhadap bulan sebelumnya (MoM) dan bulan yang sama
+// tahun lalu (YoY), dihitung dari deret bulanan yang sudah dimuat untuk chart.
+// Dibandingkan menurut BULAN KALENDER, bukan posisi baris: bulan tanpa data
+// tidak muncul di deret, jadi baris sebelumnya bisa saja dua bulan lalu.
+// Pembanding nol/kosong -> null (persen dari nol tidak bermakna).
+export function monthlyChange(rows, key) {
+  const byMonth = new Map((rows ?? []).filter((r) => r[key] != null).map((r) => [String(r.month).slice(0, 7), Number(r[key])]))
+  const months = [...byMonth.keys()].sort()
+  if (months.length === 0) return null
+  const latest = months[months.length - 1]
+  const [y, m] = latest.split('-').map(Number)
+  const at = (offset) => {
+    const d = new Date(Date.UTC(y, m - 1 - offset, 1))
+    return byMonth.get(`${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`)
+  }
+  const pct = (prev) => (prev ? ((byMonth.get(latest) - prev) / Math.abs(prev)) * 100 : null)
+  return { month: latest, mom: pct(at(1)), yoy: pct(at(12)) }
+}
+
+function formatChange(label, v) {
+  if (v == null) return `${label} —`
+  return `${label} ${v >= 0 ? '▲' : '▼'} ${new Intl.NumberFormat('id-ID', { maximumFractionDigits: 1 }).format(Math.abs(v))}%`
+}
+
 const monthTick = (v) => String(v).slice(2, 7)
 
 function RoleDashboard({ title, description, sections, tiles, charts }) {
@@ -74,7 +98,13 @@ function RoleDashboard({ title, description, sections, tiles, charts }) {
     })
   }, [companyId, sections, charts])
 
-  const tileList = summary ? tiles(summary) : []
+  const tileList = (summary ? tiles(summary) : []).map((tile) => {
+    if (!tile.trend) return tile
+    const c = monthlyChange(chartRows[tile.trend.endpoint], tile.trend.key)
+    if (!c) return tile
+    const trend = `Bulan ${c.month}: ${formatChange('MoM', c.mom)} · ${formatChange('YoY', c.yoy)}`
+    return { ...tile, hint: tile.hint ? `${tile.hint} · ${trend}` : trend }
+  })
 
   return (
     <div className="d-flex flex-column gap-3">

@@ -43,6 +43,7 @@ function tiles(summary) {
       label: 'Nilai Penjualan',
       value: formatMoney(summary.sales?.total_revenue),
       hint: `${formatCount(summary.sales?.total_orders)} sales order`,
+      trend: { endpoint: 'sales-monthly-summary', key: 'sales_value' },
     },
     {
       icon: 'bi-wallet2',
