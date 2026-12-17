@@ -130,13 +130,13 @@ Semua lewat api-gateway dengan prefix `/api/aibi/`.
 ## Keterbatasan & Roadmap
 
 **Saat ini**:
-- Regresi linear sederhana — akurat untuk data dengan tren konstan, tidak untuk seasonal/cyclical
-- Z-score sederhana — tidak ada adaptive threshold, tidak ada window function
+- Forecasting: regresi linear untuk tren. Bila histori >= 24 bulan dan setiap bulan kalender punya data, ditambah pola musiman aditif (rata-rata residu per bulan kalender, dipusatkan ke nol); `method` di respons = `seasonal`, selain itu `linear`, atau `insufficient_data`. Interval ±95% dari sebaran residu.
+- Anomaly detection: skor ganda. Modified z-score (median/MAD, tahan outlier sehingga satu nilai ekstrem tidak menyamarkan yang lain) dipakai bila MAD > 0, z-score klasik bila tidak; metode yang dipakai dicantumkan per temuan.
 - Tidak ada model training/versioning
 - Tidak ada batch prediction storage
+- Ambang anomali dihitung atas seluruh histori, bukan rolling window
 
 **Ekstensi potensial** (belum diimplementasikan):
 - Query langsung ke ClickHouse fact tables (lebih efisien dari HTTP ke Postgres per-service)
-- Seasonal decomposition untuk forecasting
-- Adaptive z-score dengan rolling window
+- Rolling window untuk z-score (data yang levelnya bergeser dari waktu ke waktu)
 - Export hasil ke MinIO lake untuk audit trail prediksi
