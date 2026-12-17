@@ -59,6 +59,10 @@ func (c *Client) CreateAndPostJournalEntry(actorUserID string, req CreateJournal
 		return nil, fmt.Errorf("decode journal entry: %w", err)
 	}
 
+	// Jurnal yang sudah ada dan POSTED (permintaan diulang) tidak diposting lagi.
+	if entry.Status == "POSTED" {
+		return &entry, nil
+	}
 	if _, err := c.postJSON("/journal-entries/"+entry.ID+"/post", actorUserID, nil); err != nil {
 		return nil, fmt.Errorf("post journal entry: %w", err)
 	}

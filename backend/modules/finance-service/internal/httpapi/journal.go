@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/enterprise-digital-platform/finance-service/internal/model"
 )
@@ -116,6 +118,15 @@ func (h *Handler) createJournalEntry(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ctx := r.Context()
+	// Jenis referensi satu-ke-satu: panggilan ulang mengembalikan jurnal yang
+	// sudah ada (lihat migrasi 003), bukan jurnal kedua.
+	if oneJournalPerReference[req.ReferenceType] && req.ReferenceID != nil {
+		if id, ok := h.existingReferenceEntry(r, req.CompanyID, req.ReferenceType, *req.ReferenceID); ok {
+			r.SetPathValue("id", id)
+			h.getJournalEntry(w, r)
+			return
+		}
+	}
 	tx, err := h.pool.Begin(ctx)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "Gagal memulai transaksi")
@@ -139,6 +150,17 @@ func (h *Handler) createJournalEntry(w http.ResponseWriter, r *http.Request) {
 	).Scan(&e.ID, &e.CompanyID, &e.BranchID, &e.EntryNumber, &e.EntryDate, &e.Period, &e.Description, &e.ReferenceType,
 		&e.ReferenceID, &e.Status, &e.TotalDebit, &e.TotalCredit, &e.PostedBy, &e.PostedAt, &e.CreatedAt)
 	if err != nil {
+		// Dua permintaan bersamaan lolos pemeriksaan di atas; indeks unik
+		// menahan yang kedua dan kita kembalikan pemenangnya.
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" && req.ReferenceID != nil && oneJournalPerReference[req.ReferenceType] {
+			tx.Rollback(ctx)
+			if id, ok := h.existingReferenceEntry(r, req.CompanyID, req.ReferenceType, *req.ReferenceID); ok {
+				r.SetPathValue("id", id)
+				h.getJournalEntry(w, r)
+				return
+			}
+		}
 		writeError(w, http.StatusInternalServerError, "Gagal membuat jurnal")
 		return
 	}
@@ -166,6 +188,17 @@ func (h *Handler) createJournalEntry(w http.ResponseWriter, r *http.Request) {
 
 	h.events.Publish("finance.journal.created", newAuditEvent("finance.journal.created", actorFromHeader(r), &e.CompanyID, "create", "journal_entry", e.ID, e))
 	writeJSON(w, http.StatusCreated, journalEntryWithLines{JournalEntry: e, Lines: lines})
+}
+
+// oneJournalPerReference harus sama dengan daftar di migrasi 003.
+var oneJournalPerReference = map[string]bool{"ASSET_DEPRECIATION": true, "ASSET_DISPOSAL": true, "payroll": true}
+
+func (h *Handler) existingReferenceEntry(r *http.Request, companyID, refType, refID string) (string, bool) {
+	var id string
+	err := h.pool.QueryRow(r.Context(),
+		`SELECT id FROM journal_entries WHERE company_id = $1 AND reference_type = $2 AND reference_id = $3 ORDER BY created_at LIMIT 1`,
+		companyID, refType, refID).Scan(&id)
+	return id, err == nil
 }
 
 func (h *Handler) getJournalEntry(w http.ResponseWriter, r *http.Request) {

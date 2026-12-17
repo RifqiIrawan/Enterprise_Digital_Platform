@@ -225,3 +225,40 @@ func TestListJournalEntries_FilteredByBranch(t *testing.T) {
 		}
 	}
 }
+
+// Jenis referensi satu-ke-satu: membuat jurnal untuk dokumen yang sama dua kali
+// mengembalikan jurnal pertama, bukan jurnal kedua. WORK_ORDER sengaja tidak
+// dibatasi (memposting dua jurnal dengan referensi yang sama).
+func TestCreateJournalEntry_IdempotentPerReference(t *testing.T) {
+	srv := newServer(t)
+	companyID := newCompanyID(t)
+	debitAcc := mustSeedAccount(t, srv, companyID, "EXPENSE")
+	creditAcc := mustSeedAccount(t, srv, companyID, "ASSET")
+	refID := uuid.NewString()
+	payload := func(refType string) map[string]any {
+		return map[string]any{
+			"company_id": companyID, "entry_date": journalDate(), "reference_type": refType, "reference_id": refID,
+			"lines": []map[string]any{
+				{"account_id": debitAcc.ID, "debit_amount": 100},
+				{"account_id": creditAcc.ID, "credit_amount": 100},
+			},
+		}
+	}
+	id := func(refType string, want int) string {
+		resp := postJSON(t, srv.URL+"/journal-entries", payload(refType))
+		requireStatus(t, resp, want)
+		var e struct {
+			ID string `json:"id"`
+		}
+		resp.decode(t, &e)
+		return e.ID
+	}
+
+	first := id("ASSET_DISPOSAL", http.StatusCreated)
+	if second := id("ASSET_DISPOSAL", http.StatusOK); second != first {
+		t.Errorf("jurnal kedua = %s, want jurnal pertama %s", second, first)
+	}
+	if a, b := id("WORK_ORDER", http.StatusCreated), id("WORK_ORDER", http.StatusCreated); a == b {
+		t.Error("WORK_ORDER harus tetap boleh memposting dua jurnal")
+	}
+}
